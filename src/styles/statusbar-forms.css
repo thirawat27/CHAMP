@@ -18,7 +18,18 @@
   white-space: nowrap;
 }
 
+/* The data path is the one item that gives way: it shortens with an ellipsis
+   so the counts and metrics always stay visible. */
 .status-path {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.status-path svg {
+  flex-shrink: 0;
+}
+
+.status-path-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -26,7 +37,12 @@
 
 .status-metrics {
   margin-left: auto;
+  flex-shrink: 0;
   gap: 14px !important;
+}
+
+.status-credit {
+  flex-shrink: 0;
 }
 
 .status-metric {

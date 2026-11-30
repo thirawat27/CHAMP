@@ -1,5 +1,17 @@
 /* ---------- Responsive ---------- */
 
+/* Maximized on a large screen: use the room, and keep the three stack
+   services (web server, PHP, database) on one row. */
+@media (min-width: 1500px) {
+  .workspace > * {
+    max-width: 1480px;
+  }
+
+  .service-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1000px) {
   .workspace-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -8,6 +20,8 @@
   .side-rail {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    /* Short cards keep their height instead of stretching to the tallest. */
+    align-items: start;
   }
 }
 
@@ -39,6 +53,12 @@
 
   .setup-steps {
     display: none;
+  }
+
+  /* The minimum window (800px) keeps the counts, CPU, and RAM. */
+  .status-credit,
+  .status-metric-network {
+    display: none !important;
   }
 }
 

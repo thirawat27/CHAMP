@@ -71,8 +71,10 @@ export function StatusBar({ runningCount, totalCount, appPaths, ...props }: Stat
       </span>
       {appPaths?.base_dir && (
         <span className="status-path" title={appPaths.base_dir}>
-          <HardDrive size={13} /> {appPaths.portable ? t.dataLocationPortable : t.dataLocationLocal}
-          : {appPaths.base_dir}
+          <HardDrive size={13} />
+          <span className="status-path-text">
+            {appPaths.portable ? t.dataLocationPortable : t.dataLocationLocal}: {appPaths.base_dir}
+          </span>
         </span>
       )}
       <span className="status-metrics">
@@ -85,7 +87,7 @@ export function StatusBar({ runningCount, totalCount, appPaths, ...props }: Stat
             ? `${formatBytes(metrics.memory_used_bytes)} / ${formatBytes(metrics.memory_total_bytes)}`
             : "--"}
         </span>
-        <span className="status-metric" title={t.network}>
+        <span className="status-metric status-metric-network" title={t.network}>
           <Network size={13} />
           {metrics ? (
             <>
@@ -97,7 +99,7 @@ export function StatusBar({ runningCount, totalCount, appPaths, ...props }: Stat
           )}
         </span>
       </span>
-      <span>CHAMP By Thirawat27</span>
+      <span className="status-credit">CHAMP By Thirawat27</span>
     </footer>
   );
 }

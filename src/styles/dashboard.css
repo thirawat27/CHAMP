@@ -69,6 +69,9 @@
 .app-shell {
   height: 100vh;
   display: grid;
+  /* minmax(0, ...): a long line (data path, metrics) must shrink inside the
+     window, not widen the whole shell and get clipped on the right. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto 1fr auto;
   overflow: hidden;
 }
