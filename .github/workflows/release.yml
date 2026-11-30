@@ -152,3 +152,25 @@ jobs:
           releaseBody: ${{ steps.notes.outputs.body }}
           includeUpdaterJson: true
           args: ${{ matrix.args }}
+
+  # Runs once every platform has uploaded: removes the unused *.sig files and
+  # puts a "which file do I download?" table above the release notes.
+  tidy:
+    name: Tidy release page
+    needs: build
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Remove signature files and add the download guide
+        run: bash .github/scripts/tidy-release.sh "$RELEASE_TAG"
