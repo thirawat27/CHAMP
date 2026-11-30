@@ -3,6 +3,46 @@
 All notable changes to CHAMP. Versions follow [Semantic Versioning](https://semver.org/);
 the format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.1.3] - 2026-11-30
+
+PHP settings now survive restarts, and PHP extensions can be switched on and off
+from Settings and from AI agents.
+
+### Fixed
+
+- **Changes to `php.ini` disappeared after a restart.** CHAMP rewrites
+  `config/php.ini` every time PHP starts, so lines added to it (for example
+  `extension=gd`) were lost and the extension never loaded. Your own values now
+  live in `config/php-user.ini`, which CHAMP never overwrites and loads last, so
+  its values win. Lines still added to `php.ini` are moved there (extensions
+  become switches) on the next start instead of being lost, including lines
+  added before this update.
+- **`php` and Composer in a terminal loaded fewer extensions than the website.**
+  The PHP command line now reads the same php.ini as PHP-FPM: it is written next
+  to `php.exe`, and CHAMP's terminal (`Ctrl/Cmd + T`) sets `PHPRC`. Composer no
+  longer reports a missing `ext-gd` when the website has it.
+- **Narrow windows cut the dashboard off on the right.** Below about 850px wide
+  the status bar pushed the whole window wider than the screen, hiding the EN
+  button, the database node, and half the service cards. The data path in the
+  status bar now shortens with "…" instead, and the network figure and credit
+  hide at narrow widths. Side cards no longer stretch to the tallest card when
+  they move under the services, and maximized windows on large screens use more
+  of the width with the three services on one row.
+
+### Added
+
+- **Settings → PHP Extensions.** Every extension file of the active PHP, each with
+  a switch. Switches are saved per PHP version and PHP restarts by itself.
+- **More extensions on by default:** gd, fileinfo, zip, intl, and exif, which
+  Laravel, WordPress, and Composer packages expect.
+- **AI agent tools:** `list_php_extensions` (which extensions have a file, are on,
+  and are loaded), `set_php_extension`, and `set_php_ini` for common values such
+  as `memory_limit` and `upload_max_filesize` (paths and commands cannot be set).
+  The two tools that change things are hidden in read-only mode.
+- `get_php_info` now reports the php.ini PHP actually loaded, which ini files are
+  regenerated on restart, and whether a plain `php` in a terminal loads the same
+  extensions. `get_settings` includes the saved extension switches.
+
 ## [2.1.2] - 2026-11-24
 
 Reliability fixes for the web server configuration, service control, and add-on
