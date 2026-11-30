@@ -74,9 +74,11 @@ All ports can be changed in Settings (add-on ports in Add-on services). If a sta
 
 Download the latest release from [Releases](https://github.com/thirawat27/CHAMP/releases):
 
-- **Windows**: `.msi` or `-setup.exe`
-- **macOS**: `.dmg` (Apple Silicon or Intel)
-- **Linux**: `.AppImage` (self-updating), `.deb`, or `.rpm`
+- **Windows**: `-setup.exe` (or `.msi` for managed installs)
+- **macOS**: `macOS_Apple-Silicon.dmg` (M1 or newer) or `macOS_Intel.dmg`. CHAMP is not notarized, so the first time, allow it in **System Settings → Privacy & Security → Open Anyway** (the release page has step-by-step instructions)
+- **Linux**: `.AppImage` (any distribution), `.deb`, or `.rpm`
+
+Each release page starts with a "Which file do I download?" table. The `.app.tar.gz` files and `latest.json` are for the built-in updater.
 
 On first launch the setup wizard checks system libraries, lets you pick PHP / database versions (defaults are the newest), and downloads everything in parallel.
 

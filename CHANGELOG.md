@@ -43,6 +43,13 @@ from Settings and from AI agents.
   regenerated on restart, and whether a plain `php` in a terminal loads the same
   extensions. `get_settings` includes the saved extension switches.
 
+### Changed
+
+- **Simpler release page.** Each release now starts with a "Which file do I
+  download?" table, and the signature files nobody downloads are gone (19 files
+  down to 12). The Mac downloads are named `macOS_Apple-Silicon.dmg` and
+  `macOS_Intel.dmg`, with step-by-step instructions for the first open.
+
 ## [2.1.2] - 2026-11-24
 
 Reliability fixes for the web server configuration, service control, and add-on
