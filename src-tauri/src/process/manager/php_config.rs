@@ -8,8 +8,14 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Generate a basic php.ini
-pub(super) fn generate_php_ini(
+/// Generate php.ini: CHAMP's managed part, then a copy of php-user.ini.
+///
+/// The file is rewritten on every PHP start. Lines a user added to the old
+/// file are moved to php-user.ini / extension switches first (see
+/// `php_settings::rescue_user_lines`), and the result is also written next to
+/// the PHP binaries so the command line (`php`, Composer) loads the same
+/// extensions as PHP-FPM.
+pub(crate) fn generate_php_ini(
     path: &PathBuf,
     paths: &RuntimePaths,
     web_port: u16,
@@ -47,16 +53,12 @@ pub(super) fn generate_php_ini(
     })?;
     let session_path = session_dir.to_string_lossy().replace('\\', "/");
 
-    let extension_lines = php_ini_extension_lines(&ext_dir);
     let env_file = generate_php_env_file(paths, web_port, mysql_port, postgresql_port)?;
     let mail_lines = php_mail_lines(crate::addons::php_mail_route().as_ref());
     let env_file_path = env_file.to_string_lossy().replace('\\', "/");
 
-    let php_ini_content = format!(
-        r#"; CHAMP PHP Configuration
-; Basic PHP settings for development
-
-[PHP]
+    let template = format!(
+        r#"[PHP]
 ; Error reporting - tuned for local development
 error_reporting = E_ALL & ~E_DEPRECATED & ~E_WARNING
 display_errors = On
@@ -81,6 +83,7 @@ date.timezone = UTC
 
 ; Extensions - use absolute path for reliability
 ; Note: PDO, zlib, and session are built-in to bundled PHP builds.
+; Switch extensions in CHAMP Settings -> PHP -> Extensions (saved per PHP version).
 extension_dir = "{}"
 {}
 
@@ -121,7 +124,7 @@ realpath_cache_ttl=300
 "#,
         error_log,
         ext_dir_str,
-        extension_lines,
+        EXTENSIONS_PLACEHOLDER,
         env_file_path,
         mysql_port,
         postgresql_port,
@@ -130,19 +133,103 @@ realpath_cache_ttl=300
         session_path,
         session_path
     );
-    let xdebug = crate::config::AppSettings::load().xdebug;
-    let php_ini_content = php_ini_content
-        + &crate::xdebug::ini_lines(
-            crate::xdebug::find_extension(&ext_dir).as_deref(),
-            xdebug.enabled,
-            xdebug.client_port,
-        );
+    let _ini_guard = crate::php_settings::ini_lock();
+    let user_ini_path = crate::php_settings::user_ini_path(&paths.config_dir);
+    let mut user_ini = crate::php_settings::read_or_create_user_ini(&user_ini_path)?;
+    let mut settings = crate::config::AppSettings::load();
+    let user_ini_display = user_ini_path.to_string_lossy().replace('\\', "/");
+    let build = |settings: &crate::config::AppSettings, user_ini: &str| {
+        let user_extensions = crate::php_settings::user_declared_extensions(user_ini);
+        let extension_lines = crate::php_settings::enabled_extensions(
+            &ext_dir,
+            settings.php_extensions.get(&settings.package_selection.php),
+        )
+        .into_iter()
+        // php-user.ini loads these itself; loading twice only warns.
+        .filter(|name| !user_extensions.contains(name))
+        .map(|name| format!("extension={name}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+        let managed = template.replace(EXTENSIONS_PLACEHOLDER, &extension_lines)
+            + &crate::xdebug::ini_lines(
+                crate::xdebug::find_extension(&ext_dir).as_deref(),
+                settings.xdebug.enabled,
+                settings.xdebug.client_port,
+            );
+        php_ini_document(&managed, user_ini, &user_ini_display)
+    };
+    let mut content = build(&settings, &user_ini);
 
-    let mut file = File::create(path).map_err(|e| format!("Failed to create php.ini: {}", e))?;
-    file.write_all(php_ini_content.as_bytes())
-        .map_err(|e| format!("Failed to write php.ini: {}", e))?;
+    // Keep what the user typed into the previous php.ini: extension lines
+    // become switches, other lines move to php-user.ini.
+    if let Ok(old) = fs::read_to_string(path) {
+        let rescued = crate::php_settings::rescue_user_lines(&old, &content);
+        if !rescued.extensions.is_empty() || !rescued.lines.is_empty() {
+            let available = crate::php_settings::available_extensions(&ext_dir);
+            let (known, unknown): (Vec<String>, Vec<String>) = rescued
+                .extensions
+                .into_iter()
+                .partition(|name| available.contains_key(name));
+            if !known.is_empty() {
+                let php = settings.package_selection.php.clone();
+                settings = crate::config::AppSettings::update(|stored| {
+                    let map = stored.php_extensions.entry(php).or_default();
+                    for name in known {
+                        if crate::php_settings::DEFAULT_EXTENSIONS.contains(&name.as_str()) {
+                            map.remove(&name);
+                        } else {
+                            map.insert(name, true);
+                        }
+                    }
+                    stored.php_extensions.retain(|_, map| !map.is_empty());
+                })?;
+            }
+            let mut moved: Vec<String> = rescued.lines;
+            moved.extend(
+                unknown
+                    .iter()
+                    .map(|name| format!("; extension={name} (no file for it in {ext_dir_str})")),
+            );
+            if !moved.is_empty() {
+                user_ini = format!(
+                    "{}\n\n; Moved here from php.ini by CHAMP, which rewrites php.ini on every start:\n{}\n",
+                    user_ini.trim_end(),
+                    moved.join("\n")
+                );
+                crate::php_settings::write_text(&user_ini_path, &user_ini)?;
+            }
+            content = build(&settings, &user_ini);
+        }
+    }
 
+    crate::php_settings::write_text(path, &content)
+        .map_err(|e| format!("Failed to write php.ini: {e}"))?;
+    // Windows PHP reads the php.ini in its own folder, so `php` and Composer
+    // started anywhere use the same settings and extensions as the website.
+    if let Some(cli_ini) = crate::php_settings::cli_ini_path(&paths.php_cgi) {
+        if cli_ini != *path {
+            if let Err(error) = crate::php_settings::write_text(&cli_ini, &content) {
+                eprintln!("Could not write the PHP command-line php.ini: {error}");
+            }
+        }
+    }
     Ok(())
+}
+
+const EXTENSIONS_PLACEHOLDER: &str = "; @@CHAMP_EXTENSIONS@@";
+
+/// The whole php.ini: a header, CHAMP's part, and a copy of php-user.ini last
+/// so its values win.
+pub(super) fn php_ini_document(managed: &str, user_ini: &str, user_ini_display: &str) -> String {
+    use crate::php_settings::{MANAGED_BEGIN, MANAGED_END, USER_BEGIN, USER_END};
+    format!(
+        "; Generated by CHAMP on every PHP start. Changes made here are replaced.\n\
+         ; Put your own settings in {user_ini_display} (never overwritten, loaded last),\n\
+         ; and switch extensions in CHAMP Settings -> PHP -> Extensions.\n\n\
+         {MANAGED_BEGIN} (regenerated)\n{managed}{MANAGED_END}\n\n\
+         {USER_BEGIN} (copy of {user_ini_display}; edit that file)\n{}\n{USER_END}\n",
+        user_ini.trim_end()
+    )
 }
 
 /// `putenv` and `$_SERVER` lines for the enabled add-ons. Values are ports,
@@ -292,33 +379,6 @@ pub(super) fn apply_php_database_env(
         .env("PGPORT", postgresql_port)
         .env("PGUSER", "postgres")
         .env("PGPASSWORD", "");
-}
-
-pub(super) fn php_ini_extension_lines(ext_dir: &Path) -> String {
-    [
-        "curl",
-        "mbstring",
-        "mysqli",
-        "openssl",
-        "pdo_mysql",
-        "pgsql",
-        "pdo_pgsql",
-    ]
-    .iter()
-    .filter(|extension| php_extension_available(ext_dir, extension))
-    .map(|extension| format!("extension={}", extension))
-    .collect::<Vec<_>>()
-    .join("\n")
-}
-
-#[cfg(target_os = "windows")]
-pub(super) fn php_extension_available(ext_dir: &Path, extension: &str) -> bool {
-    ext_dir.join(format!("php_{}.dll", extension)).exists()
-}
-
-#[cfg(not(target_os = "windows"))]
-pub(super) fn php_extension_available(_ext_dir: &Path, _extension: &str) -> bool {
-    true
 }
 
 /// Generate php-fpm.conf for static-php builds

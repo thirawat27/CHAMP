@@ -42,6 +42,7 @@ pub async fn save_settings(mut settings: AppSettings, app: AppHandle) -> Result<
         settings.addons = stored.addons.clone();
         settings.xdebug = stored.xdebug.clone();
         settings.workers = stored.workers.clone();
+        settings.php_extensions = stored.php_extensions.clone();
         *stored = settings;
     })?;
 

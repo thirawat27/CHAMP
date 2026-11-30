@@ -67,7 +67,7 @@ cargo clippy --all-targets -- -D warnings
 - Add-on services window: `src/components/AddonsModal.tsx` (tabs: services card grid, project configuration, background tasks; remembers the last tab) + `src/components/addons/*`, `src/hooks/useAddons.ts`, `src/types/addons.ts`; logic in `src/hooks/useDashboardShortcuts.ts`, `useDatabaseSwitch.ts`, `usePhpUpdate.ts`, `useStatusPolling.ts`
 - Service cards: `src/components/ServiceCard.tsx`
 - First-run setup: `src/components/FirstRunWizard.tsx` + `src/components/wizard/*`, `src/components/PackageSelector.tsx`, `src/hooks/useRuntimeInstall.ts`
-- Settings drawer: `src/components/SettingsPanel.tsx` (category menu: general, ports, PHP, database, add-ons, AI; one category at a time, remembered; `initialSection` opens one, e.g. Ports from Log Doctor) + `src/components/settings/*`
+- Settings drawer: `src/components/SettingsPanel.tsx` (category menu: general, ports, PHP, PHP extensions, database, add-ons, AI; one category at a time, remembered; `initialSection` opens one, e.g. Ports from Log Doctor) + `src/components/settings/*`
 - Log Doctor: `src/components/LogDoctorModal.tsx`, `src/hooks/useLogDoctorModel.ts`
 - Guide: `src/components/GuideModal.tsx`, content in `src/manual/content.ts`
 - Stores: `src/stores/updateStore.ts`, `src/stores/preferencesStore.ts` (language and sound)
@@ -96,6 +96,7 @@ src-tauri/src/
   envprofile.rs       framework env profiles (single source for UI and agents)
   projects.rs         <folder>.localhost domains, framework detection, Composer PHP constraints
   xdebug.rs           Xdebug detection and php.ini lines
+  php_settings.rs     PHP extension switches (per PHP version) and config/php-user.ini
   doctor/             Log Doctor: knowledge, rank, download, model (doctor-knowledge.json)
   agent/              MCP server (hyper, 127.0.0.1, bearer token): http, token, tools, handlers, database
   process/
@@ -131,6 +132,7 @@ src-tauri/src/
 - Projects and frameworks: `get_project_info`, `get_env_profiles`
 - Background tasks: `get_workers`, `save_worker`, `remove_worker`, `start_worker`, `stop_worker`
 - Xdebug: `get_xdebug_status`, `set_xdebug`
+- PHP extensions: `get_php_extensions`, `set_php_extension` (saved at once, PHP restarts)
 - Log Doctor: `diagnose_service`, `get_log_doctor_status`, `download_log_doctor_model`, `remove_log_doctor_model`
 - Updates: `prepare_for_update` (the update itself uses the updater plugin from the frontend)
 - Agent connector: `get_agent_connector_status`, `configure_agent_connector`, `regenerate_agent_token`, `test_agent_connector` (self-test over HTTP like a real client)
@@ -139,8 +141,8 @@ src-tauri/src/
 
 Defined in `src-tauri/src/agent/tools.rs` and `agent/handlers.rs` (database helpers in `agent/database.rs`, add-on/mail/project/PHP/worker tools in `agent/extended.rs`, resources and prompts in `agent/resources.rs`); client setup snippets in `src/utils/agentSnippets.ts`. Protocol versions up to `2025-11-25`; capabilities: tools, resources (`champ://...`), prompts. JSON responses only, so nothing is announced as `listChanged`.
 
-- Read: `get_status`, `get_environment`, `list_projects`, `get_project`, `get_env_profiles`, `read_logs`, `diagnose_service`, `list_databases`, `list_tables`, `describe_table`, `get_https_preview`, `get_addons`, `read_addon_log`, `list_mail`, `read_mail`, `get_php_info`, `list_workers`, `get_settings`, `check_ports`, `list_php_versions`, `get_system_info`
-- Write (listed in `WRITE_TOOLS`, hidden and refused in read-only mode): `start_stack`, `stop_stack`, `restart_stack`, `start_service`, `stop_service`, `restart_service`, `create_database`, `start_https_preview`, `stop_https_preview`, `start_addon`, `stop_addon`, `set_addon_enabled`, `switch_php_version`, `set_xdebug`, `start_worker`, `stop_worker`, `update_settings`, `install_php_version`, `switch_database_engine`, `switch_database_tool`, `install_addon`, `set_addon_port` (control tools in `agent/control.rs`; agents can do everything the Settings window does except define custom add-ons, background tasks, the ngrok authtoken, or connector settings)
+- Read: `get_status`, `get_environment`, `list_projects`, `get_project`, `get_env_profiles`, `read_logs`, `diagnose_service`, `list_databases`, `list_tables`, `describe_table`, `get_https_preview`, `get_addons`, `read_addon_log`, `list_mail`, `read_mail`, `get_php_info`, `list_php_extensions`, `list_workers`, `get_settings`, `check_ports`, `list_php_versions`, `get_system_info`
+- Write (listed in `WRITE_TOOLS`, hidden and refused in read-only mode): `start_stack`, `stop_stack`, `restart_stack`, `start_service`, `stop_service`, `restart_service`, `create_database`, `start_https_preview`, `stop_https_preview`, `start_addon`, `stop_addon`, `set_addon_enabled`, `switch_php_version`, `set_xdebug`, `start_worker`, `stop_worker`, `update_settings`, `install_php_version`, `switch_database_engine`, `switch_database_tool`, `install_addon`, `set_addon_port`, `set_php_extension`, `set_php_ini` (control tools in `agent/control.rs`; agents can do everything the Settings window does except define custom add-ons, background tasks, the ngrok authtoken, or connector settings)
 - Write tools emit `agent-activity` so the dashboard shows a notification. Never add a tool that drops data or runs arbitrary SQL/shell commands. Schema tools run fixed catalog queries with validated identifiers. Agents may start/stop custom add-ons and workers but never create or edit them.
 
 ## Runtime Catalog
@@ -156,7 +158,8 @@ Release builds (`.github/workflows/release.yml`): Windows x64, macOS Apple Silic
 ```text
 CHAMP/
   addons/        add-on data (redis/, mailpit/mailpit.db, meilisearch/, centrifugo/config.json, rustfs/data/, custom/<id>/)
-  config/        settings.json, agent-token, runtime-config.json override
+  config/        settings.json, agent-token, runtime-config.json override,
+                 php.ini (generated on every PHP start), php-user.ini (the user's, never overwritten)
   logs/
   models/        Log Doctor model (auto-downloaded)
   mysql/data/
@@ -176,6 +179,7 @@ CHAMP/
 - To add a built-in: a `spec.rs` entry (ports, web role, stop method, args, optional `prepare`/env), a `catalog.rs` download pinned to a release at least two weeks old, an `AddonEndpoints` field, env pairs/profiles, the frontend kind, and bilingual strings. Settings need no new fields: `addons.services.<key>` is a map (flat pre-1.5 keys migrate on load).
 - Centrifugo runs from a generated `config.json` (insecure dev mode, 127.0.0.1). RustFS runs with local-only keys `rustfsadmin`/`rustfsadmin` and `RUSTFS_CHECK_UPDATE=false`; no Intel Mac build.
 - Custom add-ons are user-managed: absolute program path, `{port}`/`{data_dir}` placeholders, never downloaded, verified, or killed as leftovers. Workers run CHAMP's PHP CLI with a script inside the project as the first argument.
+- php.ini: `config/php.ini` is regenerated on every PHP start (`php_config::generate_php_ini`): a CHAMP-managed block, then a copy of `config/php-user.ini` last so user values win. Never put user state in the generated file. Extension switches live in `settings.json` -> `php_extensions.<php id>` (only overrides of `php_settings::DEFAULT_EXTENSIONS`); `save_settings` keeps them. Lines a user adds to php.ini are moved to php-user.ini / switches before it is rewritten (`rescue_user_lines`). The same file is written beside the PHP binaries (Windows `php.exe` reads it) and the terminal gets `PHPRC`, so CLI/Composer match PHP-FPM. `set_php_ini` accepts only `SETTABLE_INI_KEYS` (no paths, preloads, or commands).
 - Xdebug is never downloaded; it is enabled only when an Xdebug file sits in the selected PHP's `ext` folder (static macOS/Linux PHP cannot load it).
 
 Portable mode can be controlled with `CHAMP_DATA_DIR`, `CHAMP_PORTABLE_DIR`, `CHAMP_PORTABLE`, or portable marker files.

@@ -10,6 +10,7 @@ mod envprofile;
 mod fs_util;
 mod logs;
 mod metrics;
+mod php_settings;
 mod process;
 mod projects;
 mod runtime;
@@ -79,6 +80,7 @@ pub fn run() {
             tunnel::spawn_stale_agent_cleanup();
 
             if crate::config::AppSettings::load().auto_start_services {
+                // Starting PHP writes php.ini and its command-line copy.
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     let _ = process::runner::run_with_manager(&app_handle, |manager| {
@@ -87,6 +89,10 @@ pub fn run() {
                     .await;
                     addons::start_enabled(&app_handle).await;
                 });
+            } else {
+                // `php` and Composer read the php.ini beside php.exe; write it
+                // once if PHP has not run since an update or a fresh install.
+                tauri::async_runtime::spawn_blocking(php_settings::ensure_cli_ini);
             }
 
             Ok(())
@@ -162,6 +168,8 @@ pub fn run() {
             commands::folders::get_project_info,
             xdebug::get_xdebug_status,
             xdebug::set_xdebug,
+            php_settings::get_php_extensions,
+            php_settings::set_php_extension,
             addons::workers::get_workers,
             addons::workers::save_worker,
             addons::workers::remove_worker,

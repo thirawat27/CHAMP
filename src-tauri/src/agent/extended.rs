@@ -313,48 +313,151 @@ pub(super) async fn schema_tool(
 // --- PHP -------------------------------------------------------------------
 
 /// A fixed script: versions, extensions, and the ini values apps trip over.
-const PHP_INFO_SCRIPT: &str = "echo json_encode(['version' => PHP_VERSION, 'thread_safe' => (bool) PHP_ZTS, 'extensions' => get_loaded_extensions(), 'zend_extensions' => get_loaded_extensions(true), 'ini' => ['memory_limit' => ini_get('memory_limit'), 'upload_max_filesize' => ini_get('upload_max_filesize'), 'post_max_size' => ini_get('post_max_size'), 'max_input_vars' => ini_get('max_input_vars'), 'display_errors' => ini_get('display_errors'), 'date.timezone' => ini_get('date.timezone'), 'xdebug.mode' => ini_get('xdebug.mode')]]);";
+const PHP_INFO_SCRIPT: &str = "echo json_encode(['version' => PHP_VERSION, 'thread_safe' => (bool) PHP_ZTS, 'extensions' => get_loaded_extensions(), 'zend_extensions' => get_loaded_extensions(true), 'ini' => ['memory_limit' => ini_get('memory_limit'), 'upload_max_filesize' => ini_get('upload_max_filesize'), 'post_max_size' => ini_get('post_max_size'), 'max_input_vars' => ini_get('max_input_vars'), 'display_errors' => ini_get('display_errors'), 'date.timezone' => ini_get('date.timezone'), 'xdebug.mode' => ini_get('xdebug.mode')], 'loaded_ini' => php_ini_loaded_file()]);";
+
+/// Run a fixed script with CHAMP's PHP CLI and return the JSON it prints.
+/// `with_ini` passes CHAMP's php.ini with `-c`; without it PHP finds its
+/// php.ini by itself, as `php` or Composer typed in a terminal do.
+fn run_php_json(script: &str, with_ini: bool) -> Result<Value, String> {
+    let paths = crate::runtime::locator::locate_runtime_binaries()?;
+    let php = crate::runtime::locator::sibling_binary(&paths.php_cgi, "php");
+    if !php.is_file() {
+        return Err(format!(
+            "CHAMP's PHP command line was not found at {}.",
+            php.display()
+        ));
+    }
+    let mut command = std::process::Command::new(&php);
+    if with_ini && paths.php_ini.is_file() {
+        command.arg("-c").arg(&paths.php_ini);
+    }
+    command.arg("-r").arg(script);
+    crate::process::command::hide_console(&mut command);
+    let output = command
+        .output()
+        .map_err(|e| format!("Failed to run PHP: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    // Startup warnings may precede the JSON; it is the last line.
+    let json_line = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with('{'))
+        .unwrap_or_default();
+    serde_json::from_str(json_line).map_err(|_| {
+        format!(
+            "PHP did not report its configuration: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+    })
+}
+
+const PHP_CLI_INI_SCRIPT: &str = "echo json_encode(['loaded_ini' => php_ini_loaded_file(), 'extensions' => get_loaded_extensions()]);";
+
+fn ini_files_json() -> Value {
+    let status = crate::php_settings::status().ok();
+    json!({
+        "php_ini": status.as_ref().map(|s| &s.php_ini),
+        "php_ini_regenerated_on_restart": true,
+        "user_ini": status.as_ref().map(|s| &s.user_ini),
+        "user_ini_regenerated_on_restart": false,
+        "cli_ini_copy": status.as_ref().and_then(|s| s.cli_ini.as_ref()),
+        "how_to_change": "php.ini (and its copy next to php.exe) is rewritten from CHAMP's template on every PHP start, so edits there are moved or lost. Change ini values with set_php_ini (or the user edits php-user.ini, appended last and never overwritten) and extensions with set_php_extension.",
+    })
+}
 
 pub(super) async fn php_info() -> Result<Value, String> {
     blocking(|| {
-        let paths = crate::runtime::locator::locate_runtime_binaries()?;
-        let php = crate::runtime::locator::sibling_binary(&paths.php_cgi, "php");
-        if !php.is_file() {
-            return Err(format!(
-                "CHAMP's PHP command line was not found at {}.",
-                php.display()
-            ));
-        }
-        let mut command = std::process::Command::new(&php);
-        if paths.php_ini.is_file() {
-            command.arg("-c").arg(&paths.php_ini);
-        }
-        command.arg("-r").arg(PHP_INFO_SCRIPT);
-        crate::process::command::hide_console(&mut command);
-        let output = command
-            .output()
-            .map_err(|e| format!("Failed to run PHP: {e}"))?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        // Startup warnings may precede the JSON; it is the last line.
-        let json_line = stdout
-            .lines()
-            .rev()
-            .find(|line| line.starts_with('{'))
-            .unwrap_or_default();
-        let mut info: Value = serde_json::from_str(json_line).map_err(|_| {
-            format!(
-                "PHP did not report its configuration: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            )
-        })?;
-        info["php_ini"] = json!(paths.php_ini);
+        let mut info = run_php_json(PHP_INFO_SCRIPT, true)?;
+        // What a plain `php` / `composer` in a terminal loads, without `-c`.
+        info["cli_without_c"] = match run_php_json(PHP_CLI_INI_SCRIPT, false) {
+            Ok(cli) => json!({
+                "loaded_ini": cli["loaded_ini"],
+                "same_extensions_as_fpm": cli["extensions"] == info["extensions"],
+            }),
+            Err(error) => json!({ "error": error }),
+        };
+        info["ini_files"] = ini_files_json();
         info["xdebug"] = serde_json::to_value(crate::xdebug::status()).unwrap_or_default();
         info["note"] = json!(
-            "Values are from the PHP command line with CHAMP's php.ini, which PHP-FPM also uses."
+            "Values are from the PHP command line with CHAMP's php.ini, which PHP-FPM also uses. loaded_ini is the file PHP actually read."
         );
         Ok(info)
     })
     .await
+}
+
+fn extensions_json() -> Result<Value, String> {
+    let status = crate::php_settings::status()?;
+    let loaded: Vec<String> = run_php_json(PHP_CLI_INI_SCRIPT, true)
+        .ok()
+        .and_then(|value| serde_json::from_value::<Vec<String>>(value["extensions"].clone()).ok())
+        .unwrap_or_default()
+        .iter()
+        .map(|name| name.to_ascii_lowercase())
+        .collect();
+    let extensions: Vec<Value> = status
+        .extensions
+        .iter()
+        .map(|extension| {
+            json!({
+                "name": extension.name,
+                "file": extension.file,
+                "has_file": true,
+                "enabled": extension.enabled,
+                "default_enabled": extension.default_enabled,
+                "loaded": loaded.contains(&extension.name),
+            })
+        })
+        .collect();
+    Ok(json!({
+        "php": status.php,
+        "ext_dir": status.ext_dir,
+        "extensions": extensions,
+        "loaded": loaded,
+        "note": if status.extensions.is_empty() {
+            "This PHP has no extension files (static build): its extensions are compiled in and listed in loaded."
+        } else {
+            "enabled is the saved switch for this PHP version; loaded is what PHP reports with CHAMP's php.ini. Enabled but not loaded means it failed to load: read_logs php-fpm."
+        },
+        "ini_files": ini_files_json(),
+    }))
+}
+
+pub(super) async fn list_php_extensions() -> Result<Value, String> {
+    blocking(extensions_json).await
+}
+
+pub(super) async fn set_php_extension(app: &AppHandle, args: &Value) -> Result<Value, String> {
+    let name = required(args, "name")?.to_string();
+    let enabled = args["enabled"]
+        .as_bool()
+        .ok_or_else(|| "`enabled` must be true or false.".to_string())?;
+    let outcome = crate::php_settings::set_extension(app, name.clone(), enabled).await;
+    emit_activity(app, "set_php_extension", None, Some(&name), &outcome);
+    outcome?;
+    list_php_extensions().await
+}
+
+pub(super) async fn set_php_ini(app: &AppHandle, args: &Value) -> Result<Value, String> {
+    let key = required(args, "key")?.to_string();
+    let value = match &args["value"] {
+        Value::String(value) => value.clone(),
+        Value::Number(value) => value.to_string(),
+        Value::Bool(value) => if *value { "On" } else { "Off" }.to_string(),
+        Value::Null => String::new(),
+        _ => return Err("`value` must be a string, number, or boolean.".to_string()),
+    };
+    let outcome = crate::php_settings::set_ini(app, key.clone(), value).await;
+    emit_activity(app, "set_php_ini", None, Some(&key), &outcome);
+    let mut result = outcome?;
+    // The key is from the allowlist, so it is safe inside the script.
+    let script = format!("echo json_encode(['value' => ini_get('{key}')]);");
+    result["key"] = json!(key);
+    result["effective_value"] = blocking(move || run_php_json(&script, true))
+        .await
+        .map(|value| value["value"].clone())
+        .unwrap_or(Value::Null);
+    Ok(result)
 }
 
 pub(super) async fn switch_php(app: &AppHandle, args: &Value) -> Result<Value, String> {

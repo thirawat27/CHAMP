@@ -6,6 +6,7 @@ import {
   Database,
   FileCode2,
   Network,
+  Puzzle,
   Settings2,
   SlidersHorizontal,
   X,
@@ -32,6 +33,7 @@ import { AddonsSection } from "./settings/AddonsSection";
 import { AgentConnectorSection } from "./settings/AgentConnectorSection";
 import { DatabaseSection } from "./settings/DatabaseSection";
 import { LogDoctorSection } from "./settings/LogDoctorSection";
+import { PhpExtensionsSection } from "./settings/PhpExtensionsSection";
 import { PhpSection } from "./settings/PhpSection";
 import { PortField, PortsSection } from "./settings/PortsSection";
 import { PreferencesSection } from "./settings/PreferencesSection";
@@ -40,12 +42,14 @@ import { UpdatesSection } from "./settings/UpdatesSection";
 import { SoundButton } from "./SoundButton";
 import { componentLabel } from "../utils/downloadProgress";
 
-export type SettingsSectionId = "general" | "ports" | "php" | "database" | "addons" | "ai";
+export type SettingsSectionId =
+  "general" | "ports" | "php" | "php-extensions" | "database" | "addons" | "ai";
 
 const SECTION_IDS: readonly SettingsSectionId[] = [
   "general",
   "ports",
   "php",
+  "php-extensions",
   "database",
   "addons",
   "ai",
@@ -99,6 +103,11 @@ export function SettingsPanel({
     { id: "general", label: t.settingsGroupGeneral, icon: <SlidersHorizontal size={15} /> },
     { id: "ports", label: t.settingsGroupPorts, icon: <Network size={15} /> },
     { id: "php", label: "PHP", icon: <FileCode2 size={15} /> },
+    {
+      id: "php-extensions",
+      label: t.settingsGroupPhpExtensions,
+      icon: <Puzzle size={15} />,
+    },
     { id: "database", label: t.settingsGroupDatabase, icon: <Database size={15} /> },
     ...(addons ? [{ id: "addons" as const, label: t.addonsTitle, icon: <Boxes size={15} /> }] : []),
     { id: "ai", label: t.settingsGroupAi, icon: <Bot size={15} /> },
@@ -345,6 +354,8 @@ export function SettingsPanel({
                     onCommandStart={clearResult}
                   />
                 )}
+
+                {shown === "php-extensions" && <PhpExtensionsSection />}
 
                 {shown === "database" && (
                   <DatabaseSection

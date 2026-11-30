@@ -9,6 +9,7 @@ use caddy::start_caddy;
 use logs::format_process_exit_error;
 use mysql::{mysql_port_held_by_champ, start_mysql};
 use php::start_php_fpm;
+pub(crate) use php_config::generate_php_ini;
 use platform::{
     force_stop_all_caddy_processes, force_stop_all_mysql_processes, graceful_stop_timeout_for,
     process_exists, request_graceful_stop, stop_adopted_process, wait_child_with_timeout,

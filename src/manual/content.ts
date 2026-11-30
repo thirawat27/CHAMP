@@ -345,10 +345,17 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         ),
       },
       {
+        kind: "p",
+        text: l(
+          "ส่วนขยาย PHP: เปิด Settings → ส่วนขยาย PHP จะเห็นทุกไฟล์ในโฟลเดอร์ ext ของ PHP ที่ใช้อยู่ พร้อมสวิตช์เปิด/ปิด บันทึกทันทีแยกตามเวอร์ชัน PHP แล้ว CHAMP รีสตาร์ต PHP ให้ gd, fileinfo, zip, intl และ exif เปิดไว้ตั้งแต่แรกเพราะ Laravel, WordPress และ Composer ใช้แทบทุกโปรเจกต์",
+          "PHP extensions: Settings → PHP Extensions lists every file in the active PHP's ext folder with a switch. It is saved at once, per PHP version, and CHAMP restarts PHP. gd, fileinfo, zip, intl, and exif are on from the start because Laravel, WordPress, and Composer need them in almost every project."
+        ),
+      },
+      {
         kind: "tip",
         text: l(
-          "php.ini ถูกสร้างใหม่ทุกครั้งที่เริ่ม PHP (memory_limit 256M, upload 100M, max_execution_time 300) ถ้าต้องการค่าอื่นเฉพาะสคริปต์ ให้ใช้ `ini_set()` ในโค้ด หรือรัน `php -d memory_limit=-1 script.php` ใน Terminal",
-          "php.ini is regenerated every time PHP starts (memory_limit 256M, uploads 100M, max_execution_time 300). For other values in one script use `ini_set()`, or run `php -d memory_limit=-1 script.php` in the terminal."
+          "php.ini ถูกสร้างใหม่ทุกครั้งที่เริ่ม PHP (memory_limit 256M, upload 100M, max_execution_time 300) อย่าแก้ไฟล์นั้น ให้ใส่ค่าของคุณเองใน `config/php-user.ini` ซึ่ง CHAMP ไม่เขียนทับและโหลดต่อท้ายเสมอ (ค่าในไฟล์นี้ชนะ) แล้วรีสตาร์ต PHP บรรทัดที่เผลอเพิ่มใน php.ini จะถูกย้ายไปให้เองตอนเริ่มครั้งถัดไป คำสั่ง `php` และ `composer` ใช้ ini ชุดเดียวกับเว็บไซต์",
+          "php.ini is regenerated every time PHP starts (memory_limit 256M, uploads 100M, max_execution_time 300), so do not edit it. Put your own values in `config/php-user.ini`: CHAMP never overwrites it and always loads it last (its values win). Restart PHP after editing. Lines added to php.ini by mistake are moved there on the next start. The `php` and `composer` commands use the same ini as the website."
         ),
       },
       {

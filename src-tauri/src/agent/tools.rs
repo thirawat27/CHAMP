@@ -27,6 +27,8 @@ pub(super) const WRITE_TOOLS: &[&str] = &[
     "switch_database_tool",
     "install_addon",
     "set_addon_port",
+    "set_php_extension",
+    "set_php_ini",
 ];
 
 pub(super) fn service_schema() -> Value {
@@ -162,7 +164,8 @@ pub(super) fn tool_definitions(read_only: bool) -> Vec<Value> {
             &[],
             true,
         ),
-        tool("get_php_info", "PHP configuration", "Running PHP version, loaded extensions, key ini values (memory_limit, upload sizes, timezone), and Xdebug status.", none.clone(), &[], true),
+        tool("get_php_info", "PHP configuration", "Running PHP version, loaded extensions, key ini values (memory_limit, upload sizes, timezone), Xdebug status, the php.ini PHP actually loaded (loaded_ini), which ini files CHAMP regenerates on restart, and whether a plain `php`/Composer in a terminal loads the same extensions.", none.clone(), &[], true),
+        tool("list_php_extensions", "PHP extensions", "Every extension file in the selected PHP's ext folder: whether it is switched on for this PHP version (saved in CHAMP), on by default, and actually loaded.", none.clone(), &[], true),
         tool("list_workers", "Background tasks", "Project background PHP commands the user defined (queue workers, schedulers) with their state.", none.clone(), &[], true),
         tool("get_settings", "CHAMP settings", "Saved ports, startup options, selected PHP/database/tool packages, Xdebug, and counts of custom add-ons and background tasks.", none.clone(), &[], true),
         tool("check_ports", "Check ports", "Every configured port (core services and enabled add-ons): free, used by the running CHAMP service, or taken by another program. Use it before changing ports or when a service cannot start.", none.clone(), &[], true),
@@ -214,6 +217,25 @@ pub(super) fn tool_definitions(read_only: bool) -> Vec<Value> {
                 "Enable step debugging (trigger mode, client port 9003) or disable it, and restart PHP. Needs the Xdebug extension in PHP's ext folder; the error explains how to get it.",
                 json!({ "enabled": { "type": "boolean" } }),
                 &["enabled"],
+                false,
+            ),
+            tool(
+                "set_php_extension",
+                "Turn a PHP extension on or off",
+                "Switch one extension (name from list_php_extensions, for example gd, gmp, intl) for the selected PHP version, save it in CHAMP, and restart PHP. PHP-FPM and the PHP command line (Composer) both load it, and it stays after restarts and reboots.",
+                json!({ "name": { "type": "string", "pattern": "^[a-z0-9_]{1,64}$" }, "enabled": { "type": "boolean" } }),
+                &["name", "enabled"],
+                false,
+            ),
+            tool(
+                "set_php_ini",
+                "Change a PHP ini value",
+                "Set a common php.ini value (memory_limit, upload_max_filesize, post_max_size, max_execution_time, max_input_vars, date.timezone, display_errors, error_reporting, ...) in config/php-user.ini, which CHAMP never overwrites, and restart PHP. An empty value removes the override. Paths and commands (auto_prepend_file, sendmail_path, extension) cannot be set.",
+                json!({
+                    "key": { "type": "string", "enum": crate::php_settings::SETTABLE_INI_KEYS },
+                    "value": { "type": ["string", "number", "boolean"], "description": "For example 512M, 300, Asia/Bangkok, On. An empty string removes the override." },
+                }),
+                &["key", "value"],
                 false,
             ),
             tool("start_worker", "Start background task", "Start one of the user's background PHP commands.", worker.clone(), &["worker"], false),

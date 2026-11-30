@@ -36,7 +36,7 @@ CHAMP is a desktop app that runs a complete PHP development stack **without admi
 | --- | --- |
 | Stack | Caddy, PHP-FPM, MySQL or PostgreSQL, phpMyAdmin or Adminer; start / stop / restart everything or one service |
 | Dashboard | Live request path (browser → Caddy → PHP-FPM → database), status lights, port readouts, CPU / RAM / network |
-| PHP | Install, switch, and update PHP branches; the dashboard offers patch updates for the active PHP; optional Xdebug step debugging (trigger mode) |
+| PHP | Install, switch, and update PHP branches; the dashboard offers patch updates for the active PHP; extension switches per PHP version (gd, fileinfo, zip, intl, exif on by default); your own ini values in `config/php-user.ini`; optional Xdebug step debugging (trigger mode) |
 | Projects | Every folder in `projects/` is served at `http://localhost:8080/<folder>/` and at its own domain `http://<folder>.localhost:8080/` (from `public/` when it has one; no hosts file, no admin rights, no restart for new folders); common `.htaccess` rules are translated to Caddy |
 | Frameworks | Framework and required PHP detected from `composer.json`; configuration lines for Laravel, Symfony, WordPress, CodeIgniter, CakePHP, a generic DSN form (Slim, Yii, Laminas, plain PHP), and the `CHAMP_*` variables every PHP request already gets |
 | HTTPS Preview | Public `https://*.ngrok-free.app` link via ngrok (free ngrok authtoken required) |
@@ -91,7 +91,17 @@ On first launch the setup wizard checks system libraries, lets you pick PHP / da
 5. When a card turns red, press **Diagnose** for Log Doctor.
 6. Press **F1** for the full guide.
 
-Settings (`Ctrl/Cmd + ,`) is grouped into General, Ports, PHP (with Xdebug), Database, Add-on services, and AI and Log Doctor.
+Settings (`Ctrl/Cmd + ,`) is grouped into General, Ports, PHP (with Xdebug), PHP Extensions, Database, Add-on services, and AI and Log Doctor.
+
+### PHP settings that stay
+
+CHAMP writes `config/php.ini` again on every PHP start (paths and ports change), so do not edit it. Instead:
+
+- **Extensions:** Settings → **PHP Extensions** lists every extension file of the active PHP with a switch. Switches are saved per PHP version and PHP restarts by itself.
+- **Other ini values** (`memory_limit`, `upload_max_filesize`, ...): put them in `config/php-user.ini`. CHAMP never overwrites it and adds it to the end of php.ini, so its values win. Restart PHP after editing.
+- Lines you still add to `php.ini` are moved there on the next start instead of being lost.
+
+The same php.ini is written next to `php.exe`, so `php` and Composer in any terminal load the same extensions as the website (`php -m`).
 
 ### Xdebug (Windows)
 
@@ -141,7 +151,8 @@ Read tools:
 | `list_databases` / `list_tables` / `describe_table` | Databases, tables, and columns (fixed read-only catalog queries) |
 | `get_addons` / `read_addon_log` | Add-on state, ports, URLs, and logs |
 | `list_mail` / `read_mail` | Mail caught by Mailpit, with the links inside (check sign-up and reset emails) |
-| `get_php_info` / `list_php_versions` | Extensions, ini values, Xdebug, and every PHP branch on offer |
+| `get_php_info` / `list_php_versions` | Extensions, ini values, Xdebug, the php.ini actually loaded (and whether it is regenerated), and every PHP branch on offer |
+| `list_php_extensions` | Every extension file of the active PHP: has a file, switched on, actually loaded |
 | `get_settings` / `check_ports` / `get_system_info` | Saved settings, which ports are free or taken, and system info |
 | `get_https_preview` / `list_workers` | HTTPS Preview status and background tasks |
 
@@ -153,6 +164,7 @@ Write tools (hidden in read-only mode):
 | `create_database` | Create an empty database; never drops or overwrites |
 | `update_settings` | Change core ports and startup options (validated; a running stack restarts) |
 | `install_php_version` / `switch_php_version` / `set_xdebug` | Install, switch, and debug PHP |
+| `set_php_extension` / `set_php_ini` | Turn a PHP extension on or off; set a common ini value (memory_limit, upload sizes, ...) in `php-user.ini`. PHP restarts |
 | `switch_database_engine` / `switch_database_tool` | MySQL or PostgreSQL; phpMyAdmin or Adminer |
 | `install_addon` / `set_addon_enabled` / `set_addon_port` / `start_addon` / `stop_addon` | Add-on control |
 | `start_worker` / `stop_worker` | Run the background tasks you defined |
@@ -217,6 +229,7 @@ src-tauri/src/
 ├── envprofile.rs         framework configuration profiles
 ├── projects.rs           project domains and framework detection
 ├── xdebug.rs             Xdebug detection and php.ini lines
+├── php_settings.rs       PHP extension switches and php-user.ini
 ├── doctor/               Log Doctor knowledge base + Model2Vec runtime
 ├── agent/                MCP server for AI agents (tools, resources, prompts)
 └── tunnel/               HTTPS Preview (ngrok)

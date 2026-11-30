@@ -127,7 +127,13 @@ pub async fn open_project_terminal(path: Option<String>) -> Result<(), String> {
     paths.extend(std::env::split_paths(&current_path));
     let new_path = std::env::join_paths(paths).unwrap_or(current_path);
 
-    crate::process::terminal::spawn_terminal(&target_dir, &new_path)
+    // `php` and Composer in this terminal load the same php.ini as PHP-FPM
+    // (PHPRC: static macOS/Linux builds do not look beside the binary).
+    let _ = tauri::async_runtime::spawn_blocking(crate::php_settings::ensure_cli_ini).await;
+    let config_dir = get_app_data_paths()?.config_dir;
+    let phprc = config_dir.join("php.ini").is_file().then_some(config_dir);
+
+    crate::process::terminal::spawn_terminal(&target_dir, &new_path, phprc.as_deref())
 }
 
 /// Get the runtime directory path

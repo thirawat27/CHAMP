@@ -107,6 +107,13 @@ pub async fn switch_php_version(php_id: String, app: AppHandle) -> Result<Servic
             }
         }
 
+        if !php_was_running {
+            // The command line of the new version reads php.ini from its own folder.
+            if let Err(error) = crate::php_settings::refresh_ini() {
+                eprintln!("Could not write php.ini for the PHP command line: {error}");
+            }
+        }
+
         manager.update_health();
         Ok(manager.get_all_statuses())
     })
@@ -175,5 +182,9 @@ pub async fn download_php_version(php_id: String, app: AppHandle) -> Result<Stri
     }
 
     result?;
+    if is_active && !php_was_running {
+        // The update replaced the folder, and with it the command-line php.ini.
+        let _ = tauri::async_runtime::spawn_blocking(crate::php_settings::ensure_cli_ini).await;
+    }
     Ok("PHP version installed successfully".to_string())
 }

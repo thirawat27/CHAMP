@@ -297,6 +297,17 @@ export const normalizeSelection = (
   phpmyadmin: availableOrFirst(selection.phpmyadmin, packages.phpmyadmin),
 });
 
+/** `get_php_extensions` / `set_php_extension`: switches of the active PHP. */
+export interface PhpExtensionsStatus {
+  /** Active PHP package id, for example `php-8.5`. */
+  php: string;
+  ext_dir: string | null;
+  extensions: { name: string; file: string; enabled: boolean; default_enabled: boolean }[];
+  php_ini: string;
+  user_ini: string;
+  cli_ini: string | null;
+}
+
 export interface InstalledPhpVersion {
   id: string;
   version: string;

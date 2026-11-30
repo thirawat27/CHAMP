@@ -401,6 +401,15 @@ export interface Translations {
   xdebugToggle: string;
   xdebugHelp: string;
   xdebugUnavailable: string;
+  settingsGroupPhpExtensions: string;
+  phpExtensionsTitle: string;
+  phpExtensionsHelp: string;
+  phpExtensionsNone: string;
+  phpExtensionsFilter: string;
+  phpExtensionsDefault: string;
+  phpExtensionsApplying: string;
+  phpExtensionsUserIni: string;
+  phpExtensionsGenerated: string;
 }
 
 const th: Translations = {
@@ -826,6 +835,17 @@ const th: Translations = {
     "เชื่อมต่อเฉพาะเมื่อเรียกด้วย XDEBUG_TRIGGER หรือส่วนขยายเบราว์เซอร์ ให้ IDE ฟังที่พอร์ต {port}",
   xdebugUnavailable:
     "ยังไม่มี Xdebug: ดาวน์โหลดไฟล์ที่ตรงกับ PHP ตัวนี้ (เวอร์ชัน, TS/NTS, x64) จาก xdebug.org/download แล้ววางในโฟลเดอร์นี้ (PHP ของ CHAMP บน macOS/Linux โหลด Xdebug ไม่ได้)",
+  settingsGroupPhpExtensions: "ส่วนขยาย PHP",
+  phpExtensionsTitle: "ส่วนขยาย PHP",
+  phpExtensionsHelp:
+    "เปิดหรือปิดส่วนขยายของ PHP เวอร์ชันที่ใช้อยู่ บันทึกทันทีแยกตามเวอร์ชัน แล้ว CHAMP รีสตาร์ต PHP ให้เอง ใช้ทั้งกับเว็บไซต์ (PHP-FPM) และคำสั่ง php / composer",
+  phpExtensionsNone:
+    "PHP ตัวนี้ไม่มีไฟล์ส่วนขยายแยก (บิลด์แบบ static บน macOS/Linux) ส่วนขยายถูกรวมมาในตัวแล้ว",
+  phpExtensionsFilter: "ค้นหาส่วนขยาย",
+  phpExtensionsDefault: "ค่าเริ่มต้น",
+  phpExtensionsApplying: "กำลังบันทึกและรีสตาร์ต PHP...",
+  phpExtensionsUserIni: "ค่า php.ini ของคุณเอง (เช่น memory_limit) ใส่ในไฟล์นี้ CHAMP ไม่เขียนทับ:",
+  phpExtensionsGenerated: "ไฟล์ที่ CHAMP สร้างใหม่ทุกครั้งที่เริ่ม PHP (อย่าแก้ไฟล์นี้):",
 };
 
 const en: Translations = {
@@ -1255,6 +1275,18 @@ const en: Translations = {
     "Connects only when a request asks (XDEBUG_TRIGGER or the browser extension). Have your IDE listen on port {port}.",
   xdebugUnavailable:
     "No Xdebug yet: download the file matching this PHP (version, TS/NTS, x64) from xdebug.org/download and put it in this folder (CHAMP's PHP on macOS/Linux cannot load Xdebug)",
+  settingsGroupPhpExtensions: "PHP Extensions",
+  phpExtensionsTitle: "PHP Extensions",
+  phpExtensionsHelp:
+    "Turn extensions of the active PHP version on or off. Each switch is saved at once, per PHP version, and CHAMP restarts PHP. The website (PHP-FPM) and the php / composer commands both use them.",
+  phpExtensionsNone:
+    "This PHP has no separate extension files (a static macOS/Linux build): its extensions are built in.",
+  phpExtensionsFilter: "Filter extensions",
+  phpExtensionsDefault: "default",
+  phpExtensionsApplying: "Saving and restarting PHP...",
+  phpExtensionsUserIni:
+    "Your own php.ini values (memory_limit, ...) go in this file, which CHAMP never overwrites:",
+  phpExtensionsGenerated: "Generated on every PHP start (do not edit):",
 };
 
 export const translations: Record<Language, Translations> = { th, en };

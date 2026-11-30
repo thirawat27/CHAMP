@@ -61,9 +61,10 @@ pub(super) fn settings_json() -> Value {
         "packages": settings.package_selection,
         "language": settings.language,
         "xdebug": settings.xdebug,
+        "php_extensions": settings.php_extensions,
         "workers": settings.workers.len(),
         "custom_addons": settings.addons.custom.len(),
-        "note": "Change these with update_settings, switch_php_version, switch_database_engine, switch_database_tool, set_addon_enabled, set_addon_port, or set_xdebug.",
+        "note": "Change these with update_settings, switch_php_version, switch_database_engine, switch_database_tool, set_addon_enabled, set_addon_port, set_xdebug, set_php_extension, or set_php_ini. php_extensions holds only switches that differ from the defaults (list_php_extensions shows them all).",
     })
 }
 

@@ -164,6 +164,23 @@ const envProfiles = {
   ],
 };
 
+const phpExtensionsDir = "C:\\Users\\dev\\AppData\\Local\\CHAMP\\runtime\\php_versions\\php-8.5\\ext";
+const phpExtensions = {
+  php: "php-8.5",
+  ext_dir: phpExtensionsDir,
+  extensions: ["curl", "exif", "fileinfo", "gd", "gmp", "intl", "mbstring", "sodium", "zip"].map(
+    (name) => ({
+      name,
+      file: `${phpExtensionsDir}\\php_${name}.dll`,
+      enabled: !["gmp", "sodium"].includes(name),
+      default_enabled: !["gmp", "sodium"].includes(name),
+    })
+  ),
+  php_ini: "C:\\Users\\dev\\AppData\\Local\\CHAMP\\config\\php.ini",
+  user_ini: "C:\\Users\\dev\\AppData\\Local\\CHAMP\\config\\php-user.ini",
+  cli_ini: "C:\\Users\\dev\\AppData\\Local\\CHAMP\\runtime\\php_versions\\php-8.5\\php.ini",
+};
+
 const workers = [
   {
     id: "queue",
@@ -299,6 +316,8 @@ const responses: Record<string, unknown> = {
     client_port: 9003,
     hint: "Download the Xdebug DLL that matches this PHP from https://xdebug.org/download and put it in the ext folder.",
   },
+  get_php_extensions: phpExtensions,
+  set_php_extension: phpExtensions,
 };
 
 export function installMockTauri() {

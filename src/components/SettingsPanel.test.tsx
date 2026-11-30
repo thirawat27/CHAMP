@@ -78,4 +78,45 @@ describe("SettingsPanel", () => {
       "true"
     );
   });
+
+  it("switches a PHP extension at once and shows the new state", async () => {
+    const extensions = (gmp: boolean) => ({
+      php: "php-8.5",
+      ext_dir: "C:\\champ\\php\\ext",
+      extensions: [
+        {
+          name: "gd",
+          file: "C:\\champ\\php\\ext\\php_gd.dll",
+          enabled: true,
+          default_enabled: true,
+        },
+        {
+          name: "gmp",
+          file: "C:\\champ\\php\\ext\\php_gmp.dll",
+          enabled: gmp,
+          default_enabled: false,
+        },
+      ],
+      php_ini: "C:\\champ\\config\\php.ini",
+      user_ini: "C:\\champ\\config\\php-user.ini",
+      cli_ini: null,
+    });
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+      if (command === "get_php_extensions") return extensions(false);
+      if (command === "set_php_extension") return extensions(true);
+      return base(command, args as never);
+    });
+
+    render(<SettingsPanel onClose={vi.fn()} initialSection="php-extensions" />);
+    const section = await screen.findByTestId("php-extensions");
+    expect(await screen.findByText("gmp")).toBeInTheDocument();
+    expect(section).toHaveTextContent("php-user.ini");
+    const gmp = screen.getByText("gmp").closest("label")!.querySelector("input")!;
+    expect(gmp.checked).toBe(false);
+
+    fireEvent.click(gmp);
+    expect(invoke).toHaveBeenCalledWith("set_php_extension", { name: "gmp", enabled: true });
+    await vi.waitFor(() => expect(gmp.checked).toBe(true));
+  });
 });

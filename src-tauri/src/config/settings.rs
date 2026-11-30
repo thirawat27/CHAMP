@@ -69,6 +69,11 @@ pub struct AppSettings {
     /// Written by the worker commands; `save_settings` keeps what is on disk.
     #[serde(default)]
     pub workers: Vec<ProjectWorker>,
+    /// PHP extension switches per PHP package id (`php-8.5` -> `gd` -> true),
+    /// only where they differ from `php_settings::DEFAULT_EXTENSIONS`.
+    /// Written by `set_php_extension`; `save_settings` keeps what is on disk.
+    #[serde(default)]
+    pub php_extensions: BTreeMap<String, BTreeMap<String, bool>>,
 }
 
 pub const DEFAULT_XDEBUG_CLIENT_PORT: u16 = 9003;
@@ -263,6 +268,7 @@ impl Default for AppSettings {
             addons: AddonSettings::default(),
             xdebug: XdebugSettings::default(),
             workers: Vec::new(),
+            php_extensions: BTreeMap::new(),
         }
     }
 }
