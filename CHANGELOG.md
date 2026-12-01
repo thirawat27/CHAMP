@@ -3,6 +3,48 @@
 All notable changes to CHAMP. Versions follow [Semantic Versioning](https://semver.org/);
 the format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.2.0] - 2026-12-01
+
+Project domains open without a port, HTTPS Preview no longer jumps back to
+localhost, and the agent connector covers many more AI coding tools.
+
+### Added
+
+- **More AI coding clients in Settings → AI agent connector.** Qwen Code,
+  Gemini CLI, iFlow CLI, CodeBuddy, Trae, Windsurf (Devin), Cline, and Zed
+  join Claude Code, Codex, Cursor, VS Code, and Claude Desktop, plus a
+  Generic JSON entry for any other MCP client. Every setup snippet follows
+  the vendor's documented configuration format. The picker is now a grouped
+  dropdown (CLI / IDE / Desktop / other), so the panel stays compact no
+  matter how many clients are listed.
+- **Project domains without a port.** When port 80 is free at web-server
+  start, `http://<folder>.localhost/` opens with no `:8080` suffix. The
+  port-80 listener is loopback-only and serves the same project domains;
+  the path site keeps its configured port. When port 80 is taken (or on
+  Linux without low-port rights), everything stays at `:<web port>` as
+  before, and a port grabbed between the check and the bind makes CHAMP
+  retry without it instead of failing the stack.
+- **Reserved ngrok domain for HTTPS Preview.** Save a static domain from
+  your ngrok account in the Static domain field on the HTTPS Preview card;
+  CHAMP starts the tunnel on it (`ngrok http … --url=https://<domain>`) so
+  the public link stays the same on every start, with no separate ngrok
+  command to run. Leave it empty for a random domain per start.
+
+### Fixed
+
+- **HTTPS Preview sent visitors back to localhost.** The project links on
+  the CHAMP start page were absolute `http://<folder>.localhost:<port>/`
+  URLs, so clicking one through the ngrok domain left the tunnel. Links are
+  now relative paths that work on any host; on this machine the page
+  upgrades them to each project's own domain. Through the tunnel, PHP sees
+  the ngrok host, so app redirects built from the request host stay on the
+  ngrok domain too. An app whose APP_URL (or framework base URL) is pinned
+  to localhost still needs that value changed; the guide explains this.
+- **Cramped dashboard at default and narrow window sizes.** The static-domain
+  form stays collapsed to a single row behind a button, so the HTTPS Preview
+  card keeps its height and no longer pushes the shortcuts card below the
+  fold at the default window size.
+
 ## [2.1.3] - 2026-11-30
 
 PHP settings now survive restarts, and PHP extensions can be switched on and off
