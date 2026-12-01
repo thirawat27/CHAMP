@@ -3,6 +3,37 @@
 All notable changes to CHAMP. Versions follow [Semantic Versioning](https://semver.org/);
 the format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.2.1] - 2026-12-01
+
+Bug-fix release: agent setup that works on Qwen Code Desktop, a clear
+explanation when the static ngrok domain belongs to another account,
+and dependency updates.
+
+### Fixed
+
+- **Qwen Code setup works on Qwen Code Desktop.** The snippet was a
+  `qwen mcp add` terminal command, but Desktop ships no `qwen` command on
+  PATH. The snippet is now the `mcpServers` key to merge into
+  `~/.qwen/settings.json`, which CLI and Desktop both read, with a
+  bilingual warning to merge rather than replace the file.
+- **HTTPS Preview explains a static domain from another account.** ngrok
+  ERR_NGROK_313 (free plans may only use their own reserved domain) now
+  shows a tailored message: the static domain must belong to the same
+  ngrok account as the authtoken, or clear it for a random URL.
+
+### Added
+
+- The guide explains how to verify each client connection (per-CLI
+  `mcp list`, `/mcp` in Qwen Code, the IDE's MCP panel) and what 401 vs
+  403 responses mean.
+
+### Changed
+
+- Dependencies: Tauri 2.13 (Rust and JS), Vite 8.4, Vitest 5.1.2,
+  lucide-react 1.84; Rust sysinfo 0.40 (status-bar metrics now degrade
+  gracefully instead of failing), getrandom 0.4, windows-sys 0.101,
+  tokio 1.54, zip 9.9 and the rest of the lockfile refreshed.
+
 ## [2.2.0] - 2026-12-01
 
 Project domains open without a port, HTTPS Preview no longer jumps back to
