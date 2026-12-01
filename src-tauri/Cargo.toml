@@ -1,6 +1,6 @@
 [package]
 name = "champ"
-version = "2.2.0"
+version = "2.2.1"
 description = "CHAMP - Caddy + HTTP(S) + Adminer + MySQL + PHP"
 authors = ["Thirawat Sinlapasomsak"]
 edition = "2021"
@@ -32,17 +32,17 @@ zip = { version = "9.1", default-features = false, features = ["deflate"] }
 flate2 = "1.1"
 tar = "0.4"
 xz2 = "0.1"
-sysinfo = { version = "0.39", default-features = false, features = ["system", "network"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system", "network"] }
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4.0"
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
-getrandom = "0.3"
+getrandom = "0.4"
 dunce = "1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [dev-dependencies]
 tempfile = "3"

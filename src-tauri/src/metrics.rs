@@ -31,28 +31,30 @@ struct SystemMetricsMonitor {
 }
 
 impl SystemMetricsMonitor {
-    fn new() -> Self {
+    fn new() -> Result<Self, String> {
         // Only CPU usage and RAM are shown, so skip processes, disks, etc.
         let mut system = System::new_with_specifics(
             RefreshKind::nothing()
-                .with_cpu(CpuRefreshKind::nothing().with_cpu_usage())
+                .with_cpu(CpuRefreshKind::nothing().with_usage())
                 .with_memory(MemoryRefreshKind::nothing().with_ram()),
-        );
+        )
+        .map_err(|e| format!("Failed to initialize system metrics: {e}"))?;
         system.refresh_cpu_usage();
         system.refresh_memory();
 
-        let mut networks = Networks::new_with_refreshed_list();
+        let mut networks = Networks::new_with_refreshed_list()
+            .map_err(|e| format!("Failed to initialize network metrics: {e}"))?;
         networks.refresh(true);
         let (received, transmitted) = aggregate_network_totals(&networks);
 
-        Self {
+        Ok(Self {
             system,
             networks,
             last_network_received_bytes: received,
             last_network_transmitted_bytes: transmitted,
             last_sample_time: Instant::now(),
             cached_metrics: None,
-        }
+        })
     }
 
     fn collect(&mut self) -> SystemMetricsDto {
@@ -110,10 +112,14 @@ fn aggregate_network_totals(networks: &Networks) -> (u64, u64) {
         })
 }
 
-static SYSTEM_METRICS_MONITOR: OnceLock<Mutex<SystemMetricsMonitor>> = OnceLock::new();
+static SYSTEM_METRICS_MONITOR: OnceLock<Mutex<Result<SystemMetricsMonitor, String>>> =
+    OnceLock::new();
 
 /// Current CPU, memory, and network figures, sampled at most once per interval.
 pub fn current_metrics() -> Result<SystemMetricsDto, String> {
     let monitor = SYSTEM_METRICS_MONITOR.get_or_init(|| Mutex::new(SystemMetricsMonitor::new()));
-    Ok(crate::sync_util::lock_unpoisoned(monitor).collect())
+    match crate::sync_util::lock_unpoisoned(monitor).as_mut() {
+        Ok(monitor) => Ok(monitor.collect()),
+        Err(error) => Err(error.clone()),
+    }
 }
