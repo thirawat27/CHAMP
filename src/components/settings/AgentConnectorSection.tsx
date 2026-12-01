@@ -6,7 +6,8 @@ import { useCopiedFlag } from "../../hooks/useCopiedFlag";
 import { AudioManager } from "../../utils/audioManager";
 import { SoundButton } from "../SoundButton";
 import {
-  AGENT_CLIENT_IDS,
+  AGENT_CLIENT_GROUPS,
+  AgentClientCategory,
   AgentClientId,
   agentClientSetup,
   maskToken,
@@ -36,6 +37,12 @@ export function AgentConnectorSection() {
 
   const token = status.token ?? "";
   const setup = agentClientSetup(client, status.url, token);
+  const groupLabels: Record<AgentClientCategory, string> = {
+    cli: t.agentConnectorGroupCli,
+    ide: t.agentConnectorGroupIde,
+    desktop: t.agentConnectorGroupDesktop,
+    generic: t.agentConnectorGroupGeneric,
+  };
 
   const copy = async (text: string) => {
     try {
@@ -95,22 +102,26 @@ export function AgentConnectorSection() {
       {status.enabled && (
         <>
           <p className="agent-step">{t.agentConnectorStep1}</p>
-          <div className="agent-clients" role="tablist">
-            {AGENT_CLIENT_IDS.map((id) => (
-              <SoundButton
-                key={id}
-                role="tab"
-                aria-selected={client === id}
-                className={`agent-client ${client === id ? "selected" : ""}`}
-                onClick={() => {
-                  setClient(id);
-                  resetCopied();
-                }}
-              >
-                {agentClientSetup(id, status.url, token).label}
-              </SoundButton>
+          <select
+            className="input agent-client-select"
+            aria-label={t.agentConnectorStep1}
+            value={client}
+            onChange={(event) => {
+              AudioManager.playClick();
+              setClient(event.target.value as AgentClientId);
+              resetCopied();
+            }}
+          >
+            {AGENT_CLIENT_GROUPS.map((group) => (
+              <optgroup key={group.category} label={groupLabels[group.category]}>
+                {group.clients.map((id) => (
+                  <option key={id} value={id}>
+                    {agentClientSetup(id, status.url, token).label}
+                  </option>
+                ))}
+              </optgroup>
             ))}
-          </div>
+          </select>
 
           <p className="agent-step">{t.agentConnectorStep2}</p>
           <div className="agent-snippet">
@@ -134,6 +145,7 @@ export function AgentConnectorSection() {
           {client === "claude-desktop" && (
             <p className="settings-muted">{t.agentConnectorDesktopHint}</p>
           )}
+          {client === "generic" && <p className="settings-muted">{t.agentConnectorGenericHint}</p>}
           {setup.promptsForToken && (
             <div className="settings-inline-actions">
               <span className="settings-muted">{t.agentConnectorPromptHint}</span>

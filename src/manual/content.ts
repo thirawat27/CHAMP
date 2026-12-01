@@ -646,8 +646,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     icon: Bot,
     title: l("AI Agent Connector (MCP)", "AI agent connector (MCP)"),
     summary: l(
-      "ให้ Claude Code, Codex, Cursor, VS Code และ Claude Desktop ใช้ CHAMP",
-      "Let Claude Code, Codex, Cursor, VS Code, and Claude Desktop use CHAMP"
+      "ให้ AI coding agent ทุกค่ายใช้ CHAMP ผ่าน MCP (Claude, Qwen, Gemini, iFlow, CodeBuddy, Cursor, Trae, Windsurf และอื่นๆ)",
+      "Let any AI coding agent use CHAMP over MCP (Claude, Qwen, Gemini, iFlow, CodeBuddy, Cursor, Trae, Windsurf, and more)"
     ),
     blocks: [
       {
@@ -662,8 +662,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         items: [
           l("Settings → AI Agent Connector → เปิด", "Settings → AI agent connector → turn it on."),
           l(
-            "1. เลือกโปรแกรม AI ที่ใช้ (Claude Code, Codex, Cursor, VS Code หรือ Claude Desktop)",
-            "1. Pick your AI tool (Claude Code, Codex, Cursor, VS Code, or Claude Desktop)."
+            "1. เลือกโปรแกรม AI ที่ใช้จากรายการแบบจัดหมวด (CLI / IDE / Desktop / อื่นๆ) — รองรับ Claude Code, Qwen Code, Gemini CLI, iFlow, CodeBuddy, Codex, Cursor, VS Code, Trae, Windsurf, Cline, Zed และ Claude Desktop ถ้าโปรแกรมของคุณไม่มีในรายการ ให้เลือก Generic JSON",
+            "1. Pick your AI tool from the grouped list (CLI / IDE / Desktop / other) — Claude Code, Qwen Code, Gemini CLI, iFlow, CodeBuddy, Codex, Cursor, VS Code, Trae, Windsurf, Cline, Zed, and Claude Desktop are covered. If yours is not listed, choose Generic JSON."
           ),
           l(
             "2. กด คัดลอก แล้วรันใน terminal หรือวางในไฟล์ที่บอกไว้ จากนั้นเปิดโปรแกรม AI ใหม่",

@@ -309,26 +309,8 @@
   font-weight: 600;
 }
 
-.agent-clients {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.agent-client {
-  padding: 5px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: var(--bg-card-secondary);
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.agent-client.selected {
-  border-color: var(--color-primary);
-  color: var(--text-primary);
-  font-weight: 600;
+.agent-client-select {
+  margin-top: 6px;
 }
 
 .agent-snippet-target {

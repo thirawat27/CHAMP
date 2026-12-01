@@ -278,6 +278,11 @@ export interface Translations {
   errorBoundaryReload: string;
   agentConnectorCopyToken: string;
   agentConnectorPromptHint: string;
+  agentConnectorGroupCli: string;
+  agentConnectorGroupIde: string;
+  agentConnectorGroupDesktop: string;
+  agentConnectorGroupGeneric: string;
+  agentConnectorGenericHint: string;
   wizardWelcomeBody: string;
   wizardUserSpaceRuntime: string;
   wizardUserSpaceRuntimeCopy: string;
@@ -697,6 +702,12 @@ const th: Translations = {
   errorBoundaryReload: "โหลดแอปใหม่",
   agentConnectorCopyToken: "คัดลอก token",
   agentConnectorPromptHint: "VS Code จะถาม token ตอนเชื่อมต่อครั้งแรก จึงไม่มี token อยู่ในไฟล์นี้",
+  agentConnectorGroupCli: "CLI / Terminal",
+  agentConnectorGroupIde: "IDE / Editor",
+  agentConnectorGroupDesktop: "แอป Desktop",
+  agentConnectorGroupGeneric: "อื่นๆ (JSON ทั่วไป)",
+  agentConnectorGenericHint:
+    "JSON มาตรฐานสำหรับโปรแกรมอื่นที่รองรับ MCP แบบ Streamable HTTP — วางในไฟล์ config ของโปรแกรมนั้น",
   wizardWelcomeBody:
     "CHAMP จะติดตั้ง Caddy, PHP-FPM, ฐานข้อมูลที่เลือก และ phpMyAdmin หรือ Adminer ไว้ในโปรไฟล์ผู้ใช้ เพื่อให้สแต็กทำงานได้โดยไม่ต้องเขียนไฟล์ config ลงโฟลเดอร์ระบบที่ถูกป้องกัน",
   wizardUserSpaceRuntime: "รันไทม์ในพื้นที่ผู้ใช้",
@@ -1137,6 +1148,12 @@ const en: Translations = {
   agentConnectorCopyToken: "Copy token",
   agentConnectorPromptHint:
     "VS Code asks for the token when it first connects, so this file holds no secret.",
+  agentConnectorGroupCli: "CLI / terminal",
+  agentConnectorGroupIde: "IDE / editor",
+  agentConnectorGroupDesktop: "Desktop app",
+  agentConnectorGroupGeneric: "Other (generic JSON)",
+  agentConnectorGenericHint:
+    "Standard JSON for any other tool that supports MCP over Streamable HTTP — paste it into that tool's config file.",
   wizardWelcomeBody:
     "CHAMP installs Caddy, PHP-FPM, the database you select, and phpMyAdmin or Adminer into your user profile so the stack can run without writing config files into protected system folders.",
   wizardUserSpaceRuntime: "User-space runtime",
