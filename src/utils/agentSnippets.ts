@@ -63,13 +63,17 @@ export function agentClientSetup(id: AgentClientId, url: string, token: string):
         snippet: `claude mcp add --transport http --scope user champ ${url} --header "Authorization: ${bearer}"`,
       };
     case "qwen-code":
+      // Qwen Code Desktop ships no `qwen` command on PATH; CLI and Desktop both
+      // read ~/.qwen/settings.json, so the file route works for both.
       return {
         id,
         label: "Qwen Code",
         category: "cli",
-        target: "Terminal",
-        kind: "command",
-        snippet: `qwen mcp add --transport http --scope user champ ${url} --header "Authorization: ${bearer}"`,
+        target: "~/.qwen/settings.json (merge mcpServers)",
+        kind: "file",
+        snippet: json({
+          mcpServers: { champ: { httpUrl: url, headers: { Authorization: bearer } } },
+        }),
       };
     case "gemini-cli":
       return {

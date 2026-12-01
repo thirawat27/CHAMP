@@ -74,3 +74,11 @@ fn reads_authtoken_from_ngrok_config() {
         "version: \"3\"\nagent:\n    authtoken: \"\"\n"
     ));
 }
+
+#[test]
+fn explains_a_static_domain_from_another_account() {
+    let line = r#"lvl=eror msg="session closing" obj=tunnels.session err="failed to start tunnel: Only paid plans may create endpoints with custom subdomains.\nFailed to create an endpoint with the custom subdomain 'ngrok-free.app' for the account 'Some One'.\nThis account is on the 'Free' plan.\n\nERR_NGROK_313\n""#;
+    let error = extract_ngrok_error(line).unwrap();
+    assert!(error.contains("same ngrok account"));
+    assert!(error.contains("clear the domain"));
+}

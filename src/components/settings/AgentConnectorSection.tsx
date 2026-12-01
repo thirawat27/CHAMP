@@ -146,6 +146,9 @@ export function AgentConnectorSection() {
             <p className="settings-muted">{t.agentConnectorDesktopHint}</p>
           )}
           {client === "generic" && <p className="settings-muted">{t.agentConnectorGenericHint}</p>}
+          {client === "qwen-code" && (
+            <p className="settings-muted">{t.agentConnectorQwenMergeHint}</p>
+          )}
           {setup.promptsForToken && (
             <div className="settings-inline-actions">
               <span className="settings-muted">{t.agentConnectorPromptHint}</span>

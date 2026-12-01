@@ -548,6 +548,13 @@ fn extract_ngrok_error(line: &str) -> Option<String> {
             "Another ngrok agent is already online with this account. Stop it and start HTTPS again. ({message})"
         ));
     }
+    // ERR_NGROK_313: the requested static domain is not this account's reserved
+    // domain; free plans may only use the one reserved for them.
+    if lower.contains("err_ngrok_313") {
+        return Some(format!(
+            "The static domain must be the reserved domain of the same ngrok account as the authtoken; free plans cannot pick other subdomains. Check the domain and authtoken in HTTPS Preview, or clear the domain for a random URL. ({message})"
+        ));
+    }
     Some(message)
 }
 

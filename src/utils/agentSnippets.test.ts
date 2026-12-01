@@ -48,9 +48,8 @@ describe("agentClientSetup", () => {
     );
   });
 
-  it("adds Qwen Code, Gemini CLI, and iFlow at user scope over HTTP", () => {
+  it("adds Gemini CLI and iFlow at user scope over HTTP", () => {
     for (const [id, bin] of [
-      ["qwen-code", "qwen"],
       ["gemini-cli", "gemini"],
       ["iflow", "iflow"],
     ] as const) {
@@ -60,6 +59,16 @@ describe("agentClientSetup", () => {
         `${bin} mcp add --transport http --scope user champ ${URL} --header "Authorization: Bearer ${TOKEN}"`
       );
     }
+  });
+
+  it("sets Qwen Code up through settings.json so Desktop needs no CLI", () => {
+    const setup = agentClientSetup("qwen-code", URL, TOKEN);
+    expect(setup.kind).toBe("file");
+    const config = JSON.parse(setup.snippet);
+    expect(config.mcpServers.champ).toMatchObject({
+      httpUrl: URL,
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    });
   });
 
   it("adds CodeBuddy with its -- separator before name and url", () => {

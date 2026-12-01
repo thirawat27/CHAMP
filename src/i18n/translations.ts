@@ -290,6 +290,7 @@ export interface Translations {
   agentConnectorGroupDesktop: string;
   agentConnectorGroupGeneric: string;
   agentConnectorGenericHint: string;
+  agentConnectorQwenMergeHint: string;
   wizardWelcomeBody: string;
   wizardUserSpaceRuntime: string;
   wizardUserSpaceRuntimeCopy: string;
@@ -723,6 +724,8 @@ const th: Translations = {
   agentConnectorGroupGeneric: "อื่นๆ (JSON ทั่วไป)",
   agentConnectorGenericHint:
     "JSON มาตรฐานสำหรับโปรแกรมอื่นที่รองรับ MCP แบบ Streamable HTTP — วางในไฟล์ config ของโปรแกรมนั้น",
+  agentConnectorQwenMergeHint:
+    "รวมคีย์ mcpServers นี้เข้ากับ ~/.qwen/settings.json เดิม อย่าแทนที่ทั้งไฟล์ — ใช้ได้ทั้ง Qwen Code CLI และ Desktop โดยไม่ต้องมีคำสั่ง qwen บน PATH (รีสตาร์ตแอปหลังวาง)",
   wizardWelcomeBody:
     "CHAMP จะติดตั้ง Caddy, PHP-FPM, ฐานข้อมูลที่เลือก และ phpMyAdmin หรือ Adminer ไว้ในโปรไฟล์ผู้ใช้ เพื่อให้สแต็กทำงานได้โดยไม่ต้องเขียนไฟล์ config ลงโฟลเดอร์ระบบที่ถูกป้องกัน",
   wizardUserSpaceRuntime: "รันไทม์ในพื้นที่ผู้ใช้",
@@ -1177,6 +1180,8 @@ const en: Translations = {
   agentConnectorGroupGeneric: "Other (generic JSON)",
   agentConnectorGenericHint:
     "Standard JSON for any other tool that supports MCP over Streamable HTTP — paste it into that tool's config file.",
+  agentConnectorQwenMergeHint:
+    "Merge this mcpServers key into your existing ~/.qwen/settings.json — do not replace the whole file. Works for Qwen Code CLI and Desktop without a qwen command on PATH; restart the app after pasting.",
   wizardWelcomeBody:
     "CHAMP installs Caddy, PHP-FPM, the database you select, and phpMyAdmin or Adminer into your user profile so the stack can run without writing config files into protected system folders.",
   wizardUserSpaceRuntime: "User-space runtime",

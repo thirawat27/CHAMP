@@ -694,6 +694,13 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         ],
       },
       {
+        kind: "tip",
+        text: l(
+          "ตรวจว่าต่อติดจริง: CLI ใช้คำสั่ง list ของแต่ละตัว (claude mcp list, gemini mcp list, iflow mcp list, codex mcp list) หรือ /mcp ใน Qwen Code; IDE ดูสถานะในแผง MCP ของ settings; ถ้าขึ้น 401 ให้คัดลอก snippet ใหม่ (token เปลี่ยนเมื่อสร้างใหม่) ถ้า 403 แปลว่า client ส่ง Origin แบบเบราว์เซอร์ ซึ่ง CHAMP ปฏิเสธ",
+          "Verify the connection really works: CLIs have a list command (claude mcp list, gemini mcp list, iflow mcp list, codex mcp list) or /mcp in Qwen Code; IDEs show status in their settings MCP panel. A 401 means copy the snippet again (the token changes when regenerated); a 403 means the client sent a browser-style Origin header, which CHAMP refuses."
+        ),
+      },
+      {
         kind: "code",
         label: l("ตัวอย่างคำสั่ง Claude Code", "Claude Code command"),
         code: 'claude mcp add --transport http --scope user champ http://127.0.0.1:47823/mcp --header "Authorization: Bearer <token>"',
