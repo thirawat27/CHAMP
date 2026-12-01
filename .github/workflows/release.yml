@@ -145,6 +145,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_SIGNING_IDENTITY: "-"
+          # linuxdeploy's bundled strip cannot read .relr.dyn sections and fails
+          # the AppImage bundle on Ubuntu 22.04 (tauri-apps/tauri#14796).
+          NO_STRIP: "true"
         with:
           tagName: ${{ env.RELEASE_TAG }}
           releaseName: ${{ env.RELEASE_NAME != '' && env.RELEASE_NAME || format('CHAMP {0}', env.RELEASE_TAG) }}
