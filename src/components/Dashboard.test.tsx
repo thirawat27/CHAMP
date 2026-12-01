@@ -553,6 +553,58 @@ describe("Dashboard Component", () => {
       });
       expect(screen.getByRole("button", { name: /change authtoken/i })).toBeInTheDocument();
     });
+
+    it("saves a reserved ngrok domain and shows it on the card", async () => {
+      let configuredDomain = "";
+      vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+        const tunnelStatus = {
+          running: false,
+          url: null,
+          ready: false,
+          local_url: "",
+          error: null,
+          log_path: null,
+          pid: null,
+          authtoken_configured: true,
+          configured_domain: configuredDomain,
+        };
+        switch (cmd) {
+          case "get_all_statuses":
+            return mockServiceMap;
+          case "get_app_paths":
+            return mockAppPaths;
+          case "get_system_metrics":
+            return mockSystemMetrics;
+          case "get_https_tunnel_status":
+            return tunnelStatus;
+          case "set_ngrok_domain":
+            configuredDomain = (args as { domain?: string } | undefined)?.domain ?? "";
+            return { ...tunnelStatus, configured_domain: configuredDomain };
+          default:
+            return {};
+        }
+      });
+
+      render(<Dashboard />);
+
+      // The form stays collapsed until asked for, so the card keeps its height.
+      expect(screen.queryByLabelText(/static domain/i)).not.toBeInTheDocument();
+      fireEvent.click(await screen.findByRole("button", { name: /set static domain/i }));
+      const input = await screen.findByLabelText(/static domain/i);
+      fireEvent.change(input, { target: { value: "top-deadly-squirrel.ngrok-free.app" } });
+      fireEvent.click(screen.getByRole("button", { name: /save domain/i }));
+
+      await waitFor(() => {
+        expect(invoke).toHaveBeenCalledWith("set_ngrok_domain", {
+          domain: "top-deadly-squirrel.ngrok-free.app",
+        });
+        expect(screen.queryByLabelText(/static domain/i)).not.toBeInTheDocument();
+      });
+      expect(
+        screen.getByTitle("top-deadly-squirrel.ngrok-free.app")
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /change domain/i })).toBeInTheDocument();
+    });
   });
 
   describe("TC-PM-DASH-08: All Services Running", () => {

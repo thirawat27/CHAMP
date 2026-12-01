@@ -12,6 +12,10 @@
   }
 }
 
+/* Below this width there is no room for both columns, so the rail flows
+   under the main as a row of cards. At the default window (1080) the rail
+   stays beside the main: its cards are compact (optional forms collapsed),
+   so nothing is pushed below the fold. */
 @media (max-width: 1000px) {
   .workspace-grid {
     grid-template-columns: minmax(0, 1fr);

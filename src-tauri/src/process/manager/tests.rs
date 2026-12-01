@@ -368,6 +368,7 @@ fn test_generate_caddyfile_includes_htaccess_compatibility_rules() {
         9000,
         &config.join("welcome"),
         true,
+        false,
     )
     .expect("failed to generate Caddyfile");
     let content = std::fs::read_to_string(caddyfile).expect("failed to read Caddyfile");
@@ -415,6 +416,7 @@ fn generated_caddyfile(paths: &RuntimePaths) -> String {
         9000,
         &paths.config_dir.join("welcome"),
         true,
+        false,
     )
     .expect("failed to generate Caddyfile");
     std::fs::read_to_string(caddyfile).expect("failed to read Caddyfile")
@@ -554,11 +556,35 @@ fn project_domains_can_be_turned_off() {
         9000,
         &paths.config_dir.join("welcome"),
         false,
+        false,
     )
     .unwrap();
     let content = std::fs::read_to_string(caddyfile).unwrap();
     assert!(!content.contains("*.localhost:8080"));
     assert!(content.contains(":8080 {"), "the path site stays");
+}
+
+#[test]
+fn domain_port80_adds_a_second_listener_to_the_same_site() {
+    let temp = tempfile::tempdir().expect("failed to create temp dir");
+    let paths = caddy_fixture(temp.path());
+    let caddyfile = paths.config_dir.join("Caddyfile");
+    generate_caddyfile(
+        &caddyfile,
+        &paths,
+        8080,
+        9000,
+        &paths.config_dir.join("welcome"),
+        true,
+        true,
+    )
+    .unwrap();
+    let content = std::fs::read_to_string(caddyfile).unwrap();
+    assert!(content.contains("http://*.localhost:80, http://*.localhost:8080 {"));
+    // Both listeners stay loopback-only, and the path site keeps its own port.
+    assert!(content.contains("bind 127.0.0.1"));
+    assert!(content.contains(":8080 {"));
+    assert!(!content.contains(":80, :80"));
 }
 
 /// Mirrors `PROJECT_HOST_REGEXP` (Go regexp syntax) without a regex crate.

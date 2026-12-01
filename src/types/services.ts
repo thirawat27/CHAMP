@@ -345,6 +345,8 @@ export interface HttpsTunnelStatus {
   pid: number | null;
   /** An ngrok authtoken is saved in CHAMP, in NGROK_AUTHTOKEN, or in ngrok's config. */
   authtoken_configured: boolean;
+  /** Reserved ngrok domain saved in CHAMP (empty = random domain per start). */
+  configured_domain?: string;
 }
 
 /**

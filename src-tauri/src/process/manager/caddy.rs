@@ -15,6 +15,7 @@ use crate::logs::append_line as append_log_line;
 use crate::runtime::locator::RuntimePaths;
 use std::process::Command;
 use std::thread;
+use std::time::{Duration, Instant};
 
 /// Start Caddy web server
 pub(super) fn start_caddy(
@@ -57,6 +58,12 @@ pub(super) fn start_caddy(
 
     // Always regenerate Caddyfile with current port settings
     let caddyfile_path = paths.config_dir.join("Caddyfile");
+    // Port 80 lets the project domains answer without a port. Bind-only probe:
+    // another program can still grab it before Caddy binds, so a start that
+    // dies on it retries once without the extra listener (below).
+    let domain_port80 =
+        project_domains && service_process.port != 80 && super::ports::port_can_bind(80);
+    super::set_domain_port80(domain_port80);
     let welcome_dir = write_welcome_page(
         paths,
         database_tool_id,
@@ -70,6 +77,7 @@ pub(super) fn start_caddy(
         php_port,
         &welcome_dir,
         project_domains,
+        domain_port80,
     )?;
 
     // Open log file with retry logic for Windows file locking
@@ -86,7 +94,58 @@ pub(super) fn start_caddy(
         .spawn()
         .map_err(|e| format!("Failed to start Caddy: {}", e))?;
 
-    attach_started_process(service_process, child, log_path, "Caddy")
+    attach_started_process(service_process, child, log_path.clone(), "Caddy")?;
+
+    let web_port = service_process.port;
+    if domain_port80 && caddy_exited_without_listening(service_process, web_port) {
+        append_log_line(
+            &log_path,
+            "Port 80 was taken before Caddy could bind it; retrying without the port-80 domain listener.",
+        );
+        super::set_domain_port80(false);
+        let welcome_dir = write_welcome_page(paths, database_tool_id, web_port, project_domains)?;
+        generate_caddyfile(
+            &caddyfile_path,
+            paths,
+            web_port,
+            php_port,
+            &welcome_dir,
+            project_domains,
+            false,
+        )?;
+        let log_file = open_log_file_with_retry(&log_path, "Caddy")?;
+        let child = configure_no_window(Command::new(&paths.caddy))
+            .arg("run")
+            .arg("--config")
+            .arg(&caddyfile_path)
+            .current_dir(&paths.config_dir)
+            .log_output_to(log_file, "Caddy")?
+            .spawn()
+            .map_err(|e| format!("Failed to start Caddy: {}", e))?;
+        attach_started_process(service_process, child, log_path, "Caddy")?;
+    }
+    Ok(())
+}
+
+/// True when Caddy exited before the web port ever accepted a connection.
+/// Only a dead process counts: a slow start that is still alive is left to the
+/// health poll, so the retry never spawns a second Caddy beside a live one.
+fn caddy_exited_without_listening(service_process: &mut ServiceProcess, port: u16) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if super::ports::tcp_port_accepts(port) {
+            return false;
+        }
+        if let Some(child) = service_process.child.as_mut() {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                return true;
+            }
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Cleanup duplicate / stale Caddy processes before starting.

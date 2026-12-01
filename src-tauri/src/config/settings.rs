@@ -37,7 +37,8 @@ pub struct AppSettings {
     pub https_port: u16,
     #[serde(default)]
     pub auto_start_services: bool,
-    /// Serve every project folder at `http://<folder>.localhost:<port>/` too.
+    /// Serve every project folder at `http://<folder>.localhost/` too (port 80
+    /// when it is free at Caddy start, else the web port).
     /// Off: projects open only at `http://localhost:<port>/<folder>/`.
     #[serde(default = "default_true")]
     pub project_domains: bool,
@@ -58,6 +59,11 @@ pub struct AppSettings {
     pub agent_connector_read_only: bool,
     #[serde(default = "default_agent_connector_port")]
     pub agent_connector_port: u16,
+    /// Reserved ngrok domain HTTPS Preview opens the tunnel on (empty = a
+    /// random domain per start). Written by `set_ngrok_domain`;
+    /// `save_settings` keeps what is on disk.
+    #[serde(default)]
+    pub ngrok_domain: String,
     /// Optional Redis / Mailpit / Meilisearch services (see `addons`). Written by
     /// `configure_addon`; `save_settings` keeps what is on disk.
     #[serde(default)]
@@ -265,6 +271,7 @@ impl Default for AppSettings {
             agent_connector_enabled: false,
             agent_connector_read_only: false,
             agent_connector_port: default_agent_connector_port(),
+            ngrok_domain: String::new(),
             addons: AddonSettings::default(),
             xdebug: XdebugSettings::default(),
             workers: Vec::new(),
@@ -386,6 +393,10 @@ impl AppSettings {
             || self.https_port == 0
         {
             errors.push("Port numbers must be greater than 0".to_string());
+        }
+
+        if let Err(message) = crate::tunnel::normalize_ngrok_domain(&self.ngrok_domain) {
+            errors.push(message);
         }
 
         // Check for duplicate ports across services. Zero ports are handled by the
@@ -517,5 +528,20 @@ mod tests {
             settings.validate().is_ok(),
             "expected distinct default ports to validate successfully"
         );
+    }
+
+    #[test]
+    fn validate_rejects_a_malformed_ngrok_domain() {
+        let settings = AppSettings {
+            ngrok_domain: "not a domain".to_string(),
+            ..Default::default()
+        };
+        assert!(settings.validate().is_err());
+        let settings = AppSettings {
+            ngrok_domain: "top-deadly-squirrel.ngrok-free.app".to_string(),
+            ..Default::default()
+        };
+        assert!(settings.validate().is_ok());
+        assert!(AppSettings::default().validate().is_ok());
     }
 }

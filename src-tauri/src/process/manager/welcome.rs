@@ -71,6 +71,21 @@ const WELCOME_JS: &str = r#"
 if (navigator.language && navigator.language.toLowerCase().startsWith("th")) {
   document.documentElement.lang = "th";
 }
+// Project links are relative so they keep working through HTTPS Preview,
+// where a .localhost link would jump off the tunnel. On this machine,
+// upgrade them to each project's own .localhost origin.
+(function () {
+  var host = location.hostname;
+  var local = host === "localhost" || host === "127.0.0.1" || host.slice(-10) === ".localhost";
+  if (!local) return;
+  var links = document.querySelectorAll("a[data-domain]");
+  for (var i = 0; i < links.length; i++) {
+    var url = links[i].getAttribute("data-domain");
+    links[i].href = url;
+    var span = links[i].querySelector("span");
+    if (span) span.textContent = url.replace(/^http:\/\//, "").replace(/\/$/, "");
+  }
+})();
 "#;
 
 /// True when the folder holds a file Caddy would serve as its index.
@@ -125,24 +140,25 @@ pub(super) fn list_sites(projects_dir: &Path) -> Vec<String> {
     sites
 }
 
-/// Where a listed site opens: its own `<folder>.localhost` origin when the
-/// name allows one, else the path under `localhost` (inside `public/` for a
-/// folder that only has an index there).
-fn site_link(projects_dir: &Path, name: &str, web_port: u16, domains: bool) -> (String, String) {
-    if let Some(url) = crate::projects::enabled_domain_url(name, web_port, domains) {
-        let shown = url
-            .trim_start_matches("http://")
-            .trim_end_matches('/')
-            .to_string();
-        return (url, shown);
-    }
+/// Where a listed site opens. The href is always the path URL so the page
+/// also works through HTTPS Preview, where a `.localhost` link would leave
+/// the tunnel; `data-domain` carries the project's own origin and the page
+/// script upgrades to it only when served on this machine.
+fn site_link(
+    projects_dir: &Path,
+    name: &str,
+    web_port: u16,
+    domains: bool,
+) -> (String, String, Option<String>) {
+    let domain =
+        crate::projects::enabled_domain_url(name, super::domain_web_port(web_port), domains);
     let public = if has_index_file(&projects_dir.join(name)) {
         String::new()
     } else {
         format!("{}/", crate::projects::PUBLIC_DIR)
     };
     let href = format!("/{}/{}", encode_path_segment(name), public);
-    (href, format!("/{}/{}", name, public))
+    (href, format!("/{}/{}", name, public), domain)
 }
 
 fn render(
@@ -174,10 +190,14 @@ fn render(
         let links: String = sites
             .iter()
             .map(|name| {
-                let (href, shown) = site_link(projects_dir, name, web_port, domains);
+                let (href, shown, domain) = site_link(projects_dir, name, web_port, domains);
+                let data_domain = domain
+                    .map(|url| format!(" data-domain=\"{}\"", escape_html(&url)))
+                    .unwrap_or_default();
                 format!(
-                    "\n        <a href=\"{href}\">{label}<span>{shown}</span></a>",
+                    "\n        <a href=\"{href}\"{data_domain}>{label}<span>{shown}</span></a>",
                     href = escape_html(&href),
+                    data_domain = data_domain,
                     label = escape_html(name),
                     shown = escape_html(&shown)
                 )
@@ -241,10 +261,22 @@ fn render(
 /// The note under the project list.
 fn list_hint(web_port: u16, domains: bool) -> String {
     if domains {
+        let port = super::domain_web_port(web_port);
+        let address = if port == 80 {
+            "http://&lt;folder&gt;.localhost".to_string()
+        } else {
+            format!("http://&lt;folder&gt;.localhost:{port}")
+        };
+        let address_th = if port == 80 {
+            "http://&lt;ชื่อโฟลเดอร์&gt;.localhost".to_string()
+        } else {
+            format!("http://&lt;ชื่อโฟลเดอร์&gt;.localhost:{port}")
+        };
         format!(
-            r#"<p class="hint en">Every folder also opens at <code>http://&lt;folder&gt;.localhost:{port}</code>, served from <code>public/</code> when it has one. New folders appear here within a few seconds while CHAMP is open.</p>
-      <p class="hint th">ทุกโฟลเดอร์เปิดได้ที่ <code>http://&lt;ชื่อโฟลเดอร์&gt;.localhost:{port}</code> ด้วย (ใช้ <code>public/</code> เป็นรากเว็บถ้ามี) โฟลเดอร์ใหม่จะแสดงในรายการนี้ภายในไม่กี่วินาทีขณะเปิด CHAMP</p>"#,
-            port = web_port
+            r#"<p class="hint en">Every folder also opens at <code>{address}</code>, served from <code>public/</code> when it has one. New folders appear here within a few seconds while CHAMP is open.</p>
+      <p class="hint th">ทุกโฟลเดอร์เปิดได้ที่ <code>{address_th}</code> ด้วย (ใช้ <code>public/</code> เป็นรากเว็บถ้ามี) โฟลเดอร์ใหม่จะแสดงในรายการนี้ภายในไม่กี่วินาทีขณะเปิด CHAMP</p>"#,
+            address = address,
+            address_th = address_th
         )
     } else {
         r#"<p class="hint en">New folders appear here within a few seconds while CHAMP is open. Turn on Project domains in CHAMP Settings → General to also open each folder at its own <code>&lt;folder&gt;.localhost</code> address.</p>
@@ -390,14 +422,20 @@ mod tests {
     fn sites_link_to_their_own_domain() {
         let temp = tempfile::tempdir().expect("temp dir");
         let projects = temp.path();
+        fs::create_dir_all(projects.join("shop")).unwrap();
+        fs::write(projects.join("shop").join("index.php"), "x").unwrap();
         fs::create_dir_all(projects.join("my_api").join("public")).unwrap();
         let sites = vec!["shop".to_string(), "my_api".to_string()];
         let html = render(projects, &sites, "adminer-5.4", 8080, true);
 
-        assert!(html.contains("href=\"http://shop.localhost:8080/\""));
-        assert!(html.contains("<span>shop.localhost:8080</span>"));
+        // The href stays relative (it must survive HTTPS Preview); the domain
+        // rides in data-domain and the page script upgrades to it on localhost.
+        assert!(html.contains("href=\"/shop/\" data-domain=\"http://shop.localhost:8080/\""));
+        assert!(html.contains("<span>/shop/</span>"));
+        assert!(html.contains("a[data-domain]"));
         // No domain for an underscore name; its page is inside public/.
         assert!(html.contains("href=\"/my_api/public/\""));
+        assert!(!html.contains("data-domain=\"http://my_api"));
         assert!(html.contains(".localhost:8080</code>"));
     }
 
@@ -499,6 +537,7 @@ mod tests {
             19092,
             &welcome,
             true,
+            false,
         )
         .unwrap();
     }

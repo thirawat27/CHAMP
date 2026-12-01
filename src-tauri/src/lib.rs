@@ -117,6 +117,7 @@ pub fn run() {
             commands::services::stop_https_tunnel,
             commands::services::get_https_tunnel_status,
             commands::services::set_ngrok_authtoken,
+            commands::services::set_ngrok_domain,
             // Settings commands
             commands::settings::get_settings,
             commands::settings::save_settings,

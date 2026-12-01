@@ -227,7 +227,7 @@ fn append_project_domains_site(
     content: &mut String,
     projects: &str,
     projects_dir: &Path,
-    port: u16,
+    address: &str,
     php_port: u16,
     log_file: &str,
     htaccess_rules: &[HtaccessCompatibilityRule],
@@ -237,7 +237,7 @@ fn append_project_domains_site(
         "\n# Project domains: http://<folder>.localhost (browsers resolve *.localhost to\n",
     );
     content.push_str("# this machine, so no hosts file and no administrator rights are needed)\n");
-    content.push_str(&format!("http://*.localhost:{} {{\n", port));
+    content.push_str(&format!("{address} {{\n"));
     content.push_str("    bind 127.0.0.1\n\n");
     content.push_str("    # Never serve dotfiles (.env, .git, .htaccess, ...)\n");
     content.push_str("    @dotfiles {\n");
@@ -303,6 +303,7 @@ pub(super) fn generate_caddyfile(
     php_port: u16,
     welcome_dir: &Path,
     project_domains: bool,
+    domain_port80: bool,
 ) -> Result<(), String> {
     let welcome = welcome_dir
         .to_str()
@@ -436,11 +437,17 @@ pub(super) fn generate_caddyfile(
 
     // Settings → General → Project domains.
     if project_domains {
+        // Port 80 was free at start, so the domains also answer without a port.
+        let address = if domain_port80 {
+            format!("http://*.localhost:80, http://*.localhost:{port}")
+        } else {
+            format!("http://*.localhost:{port}")
+        };
         append_project_domains_site(
             &mut content,
             &projects,
             &paths.projects_dir,
-            port,
+            &address,
             php_port,
             &log_file,
             &htaccess_rules,

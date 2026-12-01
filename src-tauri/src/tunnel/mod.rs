@@ -30,6 +30,8 @@ pub struct HttpsTunnelStatus {
     /// An ngrok authtoken is saved in CHAMP, set in `NGROK_AUTHTOKEN`, or
     /// present in ngrok's own config file.
     pub authtoken_configured: bool,
+    /// Reserved ngrok domain saved in CHAMP (empty = random domain per start).
+    pub configured_domain: String,
 }
 
 struct HttpsTunnelRuntime {
@@ -50,6 +52,7 @@ impl Default for HttpsTunnelRuntime {
                 log_path: None,
                 pid: None,
                 authtoken_configured: false,
+                configured_domain: String::new(),
             },
         }
     }
@@ -106,6 +109,7 @@ pub async fn start_https_tunnel(web_port: u16) -> Result<HttpsTunnelStatus, Stri
     let log_path = app_paths.logs_dir.join(TUNNEL_LOG_NAME);
     reset_tunnel_log(&log_path)?;
 
+    let reserved_domain = crate::config::AppSettings::load().ngrok_domain;
     let mut command = Command::new(&ngrok);
     command
         .args([
@@ -120,6 +124,11 @@ pub async fn start_https_tunnel(web_port: u16) -> Result<HttpsTunnelStatus, Stri
         .env("NO_COLOR", "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // A reserved domain from the user's ngrok account: the same public URL on
+    // every start, instead of a random one (ngrok http … --url=https://<domain>).
+    if !reserved_domain.is_empty() {
+        command.args(["--url", &format!("https://{reserved_domain}")]);
+    }
     // Passed through the environment so the token never shows in process lists.
     if let Some(token) = saved_authtoken {
         command.env("NGROK_AUTHTOKEN", token);
@@ -151,6 +160,7 @@ pub async fn start_https_tunnel(web_port: u16) -> Result<HttpsTunnelStatus, Stri
             log_path: Some(log_path.to_string_lossy().to_string()),
             pid: Some(pid),
             authtoken_configured: true,
+            configured_domain: reserved_domain.clone(),
         };
         runtime.child = Some(child);
         (stdout, stderr)
@@ -182,6 +192,7 @@ pub fn stop_https_tunnel() -> Result<HttpsTunnelStatus, String> {
     runtime.status.ready = false;
     runtime.status.error = None;
     runtime.status.authtoken_configured = authtoken_configured();
+    runtime.status.configured_domain = crate::config::AppSettings::load().ngrok_domain;
     Ok(runtime.status.clone())
 }
 
@@ -227,6 +238,7 @@ pub fn get_https_tunnel_status() -> Result<HttpsTunnelStatus, String> {
     update_tunnel_health()?;
     let mut runtime = lock_runtime();
     runtime.status.authtoken_configured = authtoken_configured();
+    runtime.status.configured_domain = crate::config::AppSettings::load().ngrok_domain;
     Ok(runtime.status.clone())
 }
 
@@ -258,6 +270,51 @@ pub fn set_ngrok_authtoken(token: &str) -> Result<HttpsTunnelStatus, String> {
 
 fn authtoken_path() -> Result<PathBuf, String> {
     Ok(get_app_data_paths()?.config_dir.join(NGROK_AUTHTOKEN_FILE))
+}
+
+/// Hostname of a reserved ngrok domain, from a bare host or a full URL.
+/// Empty input clears the setting (a random domain per start).
+pub fn normalize_ngrok_domain(input: &str) -> Result<String, String> {
+    let value = input.trim().to_ascii_lowercase();
+    if value.is_empty() {
+        return Ok(String::new());
+    }
+    let value = value
+        .trim_start_matches("https://")
+        .trim_start_matches("http://");
+    let host = value.split('/').next().unwrap_or("");
+    let labels: Vec<&str> = host.split('.').collect();
+    let valid = labels.len() >= 2
+        && host.len() <= 253
+        && labels.iter().all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+        });
+    if !valid {
+        return Err(format!(
+            "\"{}\" is not a domain name. Use a reserved domain from your ngrok dashboard, e.g. top-deadly-squirrel.ngrok-free.app.",
+            input.trim()
+        ));
+    }
+    Ok(host.to_string())
+}
+
+/// Save the reserved ngrok domain HTTPS Preview opens the tunnel on.
+/// An empty domain clears it (random domain per start).
+pub fn set_ngrok_domain(domain: &str) -> Result<HttpsTunnelStatus, String> {
+    let host = normalize_ngrok_domain(domain)?;
+    crate::config::AppSettings::update(|settings| settings.ngrok_domain = host)?;
+    // A running tunnel keeps the domain it started with; stop it so the next
+    // start and the URL shown match the new setting.
+    if lock_runtime().status.running {
+        stop_https_tunnel()?;
+    }
+    get_https_tunnel_status()
 }
 
 fn read_saved_authtoken() -> Option<String> {

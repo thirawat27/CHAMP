@@ -26,6 +26,8 @@ export interface HttpsTunnelController {
   copyHttpsTunnelUrl: () => Promise<void>;
   /** Saves the ngrok authtoken (empty clears it); resolves true on success. */
   saveNgrokAuthtoken: (token: string) => Promise<boolean>;
+  /** Saves the reserved ngrok domain (empty clears it); resolves true on success. */
+  saveNgrokDomain: (domain: string) => Promise<boolean>;
   resetTunnel: () => void;
 }
 
@@ -38,7 +40,8 @@ function sameTunnelStatus(a: HttpsTunnelStatus, b: HttpsTunnelStatus): boolean {
     a.error === b.error &&
     a.log_path === b.log_path &&
     a.pid === b.pid &&
-    a.authtoken_configured === b.authtoken_configured
+    a.authtoken_configured === b.authtoken_configured &&
+    a.configured_domain === b.configured_domain
   );
 }
 
@@ -77,10 +80,11 @@ export function useHttpsTunnel({
 
   const resetTunnel = useCallback(() => {
     statusGeneration.current += 1;
-    // Stopping the tunnel does not forget the saved authtoken.
+    // Stopping the tunnel does not forget the saved authtoken or domain.
     setTunnelStatus((current) => ({
       ...DEFAULT_TUNNEL_STATUS,
       authtoken_configured: current.authtoken_configured,
+      configured_domain: current.configured_domain,
     }));
   }, []);
 
@@ -195,6 +199,32 @@ export function useHttpsTunnel({
   const tunnelReady = Boolean(tunnelStatus.running && tunnelStatus.ready && tunnelStatus.url);
   const tunnelHasPendingUrl = Boolean(tunnelStatus.running && tunnelStatus.url && !tunnelReady);
 
+  const saveNgrokDomain = useCallback(
+    async (domain: string) => {
+      const t = getTranslations();
+      try {
+        const status = normalizeTunnelStatus(
+          await invoke<HttpsTunnelStatus>("set_ngrok_domain", { domain })
+        );
+        setTunnelStatus(status);
+        notify({
+          tone: "success",
+          title: t.httpsStaticDomainSaved,
+          message: status.configured_domain || t.httpsTunnelDevOnly,
+        });
+        return true;
+      } catch (error) {
+        notify({
+          tone: "error",
+          title: t.httpsTunnelError,
+          message: String(error),
+        });
+        return false;
+      }
+    },
+    [notify]
+  );
+
   return {
     tunnelStatus,
     tunnelStatusLoaded,
@@ -206,6 +236,7 @@ export function useHttpsTunnel({
     stopHttpsTunnel,
     copyHttpsTunnelUrl,
     saveNgrokAuthtoken,
+    saveNgrokDomain,
     resetTunnel,
   };
 }

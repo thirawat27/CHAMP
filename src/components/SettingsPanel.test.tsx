@@ -53,7 +53,7 @@ describe("SettingsPanel", () => {
   it("turns project domains off and saves it with the other settings", async () => {
     render(<SettingsPanel onClose={vi.fn()} initialSection="general" />);
     const section = await screen.findByTestId("project-domains-section");
-    expect(section).toHaveTextContent("http://<folder>.localhost:8080/");
+    expect(section).toHaveTextContent("http://<folder>.localhost");
     const toggle = section.querySelector("input") as HTMLInputElement;
     expect(toggle.checked).toBe(true);
 

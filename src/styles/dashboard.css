@@ -715,6 +715,49 @@
   font-size: 12px;
 }
 
+/* The saved domain reads as a labelled field, not a sentence that wraps
+   mid-word in the 300px rail. */
+.https-domain {
+  display: grid;
+  gap: 5px;
+}
+
+.https-domain-label {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.https-domain-value {
+  display: block;
+  padding: 7px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-card-secondary);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* Equal-width button rows: a wrap layout leaves an orphan button on its own
+   line in the narrow rail. The row must claim the full flex line, otherwise
+   it shrinks to content width and auto-fit collapses to one column. */
+.https-tunnel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 6px;
+  flex: 1 1 100%;
+}
+
+.https-tunnel-grid > button,
+.https-tunnel-main {
+  width: 100%;
+}
+
 .rail-actions {
   display: flex;
   flex-direction: column;

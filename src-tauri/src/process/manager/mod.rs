@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,25 @@ const ALL_SERVICES: [ServiceType; 4] = [
     ServiceType::MySQL,
     ServiceType::PostgreSQL,
 ];
+
+/// Set while the running Caddy also serves the project domains on port 80, so
+/// every URL CHAMP reports can drop the port. Cleared when Caddy stops or dies.
+static DOMAIN_PORT80: AtomicBool = AtomicBool::new(false);
+
+/// The port the project domains actually listen on: 80 when the running Caddy
+/// could bind it, else the configured web port. URL builders (welcome page,
+/// agent tools, env profiles) pass their web port through this.
+pub fn domain_web_port(web_port: u16) -> u16 {
+    if DOMAIN_PORT80.load(Ordering::Relaxed) {
+        80
+    } else {
+        web_port
+    }
+}
+
+pub(super) fn set_domain_port80(on: bool) {
+    DOMAIN_PORT80.store(on, Ordering::Relaxed);
+}
 
 /// The engine chosen for the database role, independent of the web manager.
 fn active_database_service(selection: &crate::runtime::packages::PackageSelection) -> ServiceType {
@@ -385,6 +405,7 @@ impl ProcessManager {
                     stop_runtime_processes_by_executable(&paths.postgresql, "PostgreSQL");
                 }
                 ServiceType::Caddy => {
+                    set_domain_port80(false);
                     let _ = force_stop_all_caddy_processes(&paths.caddy);
                 }
                 ServiceType::PhpFpm => {
@@ -572,6 +593,9 @@ impl ProcessManager {
                 match child.try_wait() {
                     Ok(Some(status)) => {
                         // Process has exited
+                        if service_process.name == ServiceType::Caddy {
+                            set_domain_port80(false);
+                        }
                         service_process.state = ServiceState::Error;
                         service_process.error_message = Some(format_process_exit_error(
                             &format!(

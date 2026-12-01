@@ -201,14 +201,14 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: "p",
         text: l(
-          "ทุกโฟลเดอร์ยังมีโดเมนของตัวเองที่ `http://<ชื่อโฟลเดอร์>.localhost:8080/` เว็บจึงอยู่ที่รากของโดเมน ไม่ต้องต่อท้ายด้วย path ถ้าโฟลเดอร์มี `public/index.php` (เช่น Laravel, Symfony) CHAMP ใช้ `public/` เป็นรากเว็บให้เอง เบราว์เซอร์รู้จัก `.localhost` อยู่แล้ว จึงไม่ต้องแก้ไฟล์ hosts และไม่ต้องใช้สิทธิ์แอดมิน โฟลเดอร์ที่สร้างใหม่ใช้ได้ทันทีโดยไม่ต้องรีสตาร์ต และหน้า localhost:8080 จะแสดงโฟลเดอร์ใหม่ภายในไม่กี่วินาที ปิดฟีเจอร์นี้ได้ที่ Settings → ทั่วไป → โดเมนโปรเจกต์ ถ้าแอปทำงานผิดเมื่ออยู่ที่รากโดเมน เมื่อปิด โปรเจกต์จะเปิดได้ที่ `localhost:8080/<ชื่อโฟลเดอร์>/` อย่างเดียว",
-          "Every folder also gets its own domain at `http://<folder>.localhost:8080/`, so the site sits at the root of its origin instead of under a path. When the folder has `public/index.php` (Laravel, Symfony), CHAMP serves `public/` as the web root. Browsers already resolve `.localhost`, so there is no hosts file to edit and no administrator rights to grant, and a new folder works at once without a restart; the localhost:8080 page lists it within a few seconds. Turn this off in Settings → General → Project domains if an app misbehaves at the root of its own domain; projects then open only at `localhost:8080/<folder>/`."
+          "ทุกโฟลเดอร์ยังมีโดเมนของตัวเองที่ `http://<ชื่อโฟลเดอร์>.localhost` — CHAMP ใช้พอร์ต 80 ให้ถ้าว่างตอนเว็บเซิร์ฟเวอร์เริ่ม จึงเปิดได้โดยไม่ต้องพิมพ์พอร์ต (ถ้าพอร์ต 80 ถูกใช้อยู่ จะเป็นที่ `:<พอร์ตเว็บ>` เช่น :8080 แทน และ Linux ที่ไม่มีสิทธิ์พอร์ตต่ำจะยังใช้พอร์ตเว็บอยู่) เว็บจึงอยู่ที่รากของโดเมน ไม่ต้องต่อท้ายด้วย path ถ้าโฟลเดอร์มี `public/index.php` (เช่น Laravel, Symfony) CHAMP ใช้ `public/` เป็นรากเว็บให้เอง เบราว์เซอร์รู้จัก `.localhost` อยู่แล้ว จึงไม่ต้องแก้ไฟล์ hosts และไม่ต้องใช้สิทธิ์แอดมิน โฟลเดอร์ที่สร้างใหม่ใช้ได้ทันทีโดยไม่ต้องรีสตาร์ต และหน้า localhost:8080 จะแสดงโฟลเดอร์ใหม่ภายในไม่กี่วินาที ปิดฟีเจอร์นี้ได้ที่ Settings → ทั่วไป → โดเมนโปรเจกต์ ถ้าแอปทำงานผิดเมื่ออยู่ที่รากโดเมน เมื่อปิด โปรเจกต์จะเปิดได้ที่ `localhost:8080/<ชื่อโฟลเดอร์>/` อย่างเดียว",
+          "Every folder also gets its own domain at `http://<folder>.localhost` — CHAMP serves it on port 80 when that port is free at web-server start, so it opens without typing a port (when port 80 is taken it stays at `:<web port>`, e.g. :8080; Linux without low-port rights keeps the web port). The site sits at the root of its origin instead of under a path. When the folder has `public/index.php` (Laravel, Symfony), CHAMP serves `public/` as the web root. Browsers already resolve `.localhost`, so there is no hosts file to edit and no administrator rights to grant, and a new folder works at once without a restart; the localhost:8080 page lists it within a few seconds. Turn this off in Settings → General → Project domains if an app misbehaves at the root of its own domain; projects then open only at `localhost:8080/<folder>/`."
         ),
       },
       {
         kind: "code",
         label: l("ตัวอย่างโครงสร้าง", "Example layout"),
-        code: "projects/\n  shop/\n    index.php        → http://shop.localhost:8080/\n                       http://localhost:8080/shop/\n  blog/\n    index.html       → http://blog.localhost:8080/\n  api/\n    public/index.php → http://api.localhost:8080/",
+        code: "projects/\n  shop/\n    index.php        → http://shop.localhost/\n                       http://localhost:8080/shop/\n  blog/\n    index.html       → http://blog.localhost/\n  api/\n    public/index.php → http://api.localhost/",
       },
       {
         kind: "warning",
@@ -251,8 +251,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: "tip",
         text: l(
-          "Laravel: เปิดที่ `http://<โปรเจกต์>.localhost:8080/` แล้วตั้ง `APP_URL` เป็น URL นี้ และ `DB_HOST=127.0.0.1` ใน .env",
-          "Laravel: open `http://<project>.localhost:8080/`, set `APP_URL` to that URL, and set `DB_HOST=127.0.0.1` in .env."
+          "Laravel: เปิดที่ `http://<โปรเจกต์>.localhost` (หรือ `:<พอร์ตเว็บ>` ถ้าพอร์ต 80 ไม่ว่าง) แล้วตั้ง `APP_URL` เป็น URL นี้ และ `DB_HOST=127.0.0.1` ใน .env",
+          "Laravel: open `http://<project>.localhost` (or `:<web port>` when port 80 is taken), set `APP_URL` to that URL, and set `DB_HOST=127.0.0.1` in .env."
         ),
       },
     ],
@@ -458,8 +458,22 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: "tip",
         text: l(
+          "ถ้าบัญชี ngrok ของคุณมีโดเมน reserved (Static Domain) ให้วางโดเมนนั้นในช่อง โดเมนคงที่ ของการ์ด HTTPS Preview — CHAMP จะเปิด tunnel ที่โดเมนเดิมทุกครั้ง ลิงก์จึงไม่เปลี่ยนทุกครั้งที่เริ่ม และไม่ต้องรัน ngrok แยกในเทอร์มินัล",
+          "If your ngrok account has a reserved domain (Static Domain), paste it into the Static domain field on the HTTPS Preview card — CHAMP opens the tunnel on that same domain every start, so the link never changes and you do not need to run ngrok yourself in a terminal."
+        ),
+      },
+      {
+        kind: "tip",
+        text: l(
           "เว็บเซิร์ฟเวอร์ของ CHAMP รับการเชื่อมต่อจากเครื่องนี้เท่านั้น อุปกรณ์อื่นในเครือข่ายเข้าไม่ได้ HTTPS Preview คือวิธีให้คนอื่นหรืออุปกรณ์อื่นเปิดเว็บของคุณ",
           "CHAMP's web server accepts connections from this computer only, so other devices on your network cannot reach it. HTTPS Preview is the way to show your site to other people or devices."
+        ),
+      },
+      {
+        kind: "tip",
+        text: l(
+          "ลิงก์โปรเจกต์บนหน้าแรกของ CHAMP เป็น path สัมพัทธ์ จึงเปิดผ่านโดเมน ngrok ต่อได้โดยไม่กระโดดกลับมาที่ localhost และแอปที่สร้าง redirect จาก host ของ request จะอยู่บนโดเมน ngrok เช่นกัน ถ้าแอปยังพากลับ localhost อยู่ ให้ตรวจว่า APP_URL หรือค่า base URL ของเฟรมเวิร์กตั้งค้างไว้เป็น localhost หรือไม่",
+          "The project links on CHAMP's start page are relative paths, so they keep working on the ngrok domain instead of jumping back to localhost, and an app that builds redirects from the request host stays on the ngrok domain too. If your app still sends you back to localhost, check whether its APP_URL or framework base URL is pinned to localhost."
         ),
       },
       {

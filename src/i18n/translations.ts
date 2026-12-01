@@ -153,6 +153,13 @@ export interface Translations {
   httpsTunnelTokenSave: string;
   httpsTunnelTokenSaved: string;
   httpsTunnelTokenChange: string;
+  httpsStaticDomain: string;
+  httpsStaticDomainHelp: string;
+  httpsStaticDomainSave: string;
+  httpsStaticDomainSaved: string;
+  httpsStaticDomainChange: string;
+  httpsStaticDomainSet: string;
+  httpsStaticDomainShort: string;
   terminal: string;
   openConfigFolder: string;
   startAllServices: string;
@@ -575,6 +582,14 @@ const th: Translations = {
   httpsTunnelTokenSave: "บันทึก",
   httpsTunnelTokenSaved: "บันทึก ngrok authtoken แล้ว",
   httpsTunnelTokenChange: "เปลี่ยน authtoken",
+  httpsStaticDomain: "โดเมนคงที่ (ไม่บังคับ)",
+  httpsStaticDomainHelp:
+    "โดเมน reserved จากบัญชี ngrok ของคุณ — CHAMP จะเปิด tunnel ที่โดเมนนี้ทุกครั้งแทนโดเมนสุ่ม ว่างไว้ = โดเมนสุ่ม",
+  httpsStaticDomainSave: "บันทึกโดเมน",
+  httpsStaticDomainSaved: "บันทึกโดเมนคงที่แล้ว",
+  httpsStaticDomainChange: "เปลี่ยนโดเมน",
+  httpsStaticDomainSet: "ตั้งโดเมนคงที่",
+  httpsStaticDomainShort: "โดเมนคงที่",
   terminal: "เทอร์มินัล",
   openConfigFolder: "เปิดโฟลเดอร์ config",
   startAllServices: "เริ่มบริการทั้งหมด",
@@ -829,7 +844,7 @@ const th: Translations = {
   projectDomainsTitle: "โดเมนโปรเจกต์",
   projectDomainsToggle: "เปิดแต่ละโปรเจกต์ที่ <ชื่อโฟลเดอร์>.localhost",
   projectDomainsOnHint:
-    "ทุกโฟลเดอร์เปิดได้ทั้ง http://localhost:{port}/<ชื่อโฟลเดอร์>/ และ http://<ชื่อโฟลเดอร์>.localhost:{port}/ (ใช้ public/ เป็นรากเว็บถ้ามี) ปิดได้ถ้าแอปของคุณทำงานผิดเมื่ออยู่ที่รากโดเมน",
+    "ทุกโฟลเดอร์เปิดได้ทั้ง http://localhost:{port}/<ชื่อโฟลเดอร์>/ และ http://<ชื่อโฟลเดอร์>.localhost ซึ่งใช้พอร์ต 80 ถ้าว่างตอนเว็บเซิร์ฟเวอร์เริ่ม (ไม่งั้น :{port}) ใช้ public/ เป็นรากเว็บถ้ามี ปิดได้ถ้าแอปของคุณทำงานผิดเมื่ออยู่ที่รากโดเมน",
   projectDomainsOffHint:
     "ปิดอยู่: โปรเจกต์เปิดได้ที่ http://localhost:{port}/<ชื่อโฟลเดอร์>/ เท่านั้น กด บันทึก แล้ว CHAMP จะรีสตาร์ตเว็บเซิร์ฟเวอร์ให้",
   workersHelp:
@@ -1019,6 +1034,14 @@ const en: Translations = {
   httpsTunnelTokenSave: "Save",
   httpsTunnelTokenSaved: "ngrok authtoken saved",
   httpsTunnelTokenChange: "Change authtoken",
+  httpsStaticDomain: "Static domain (optional)",
+  httpsStaticDomainHelp:
+    "A reserved domain from your ngrok account — CHAMP opens the tunnel on it every time instead of a random one. Leave empty for a random domain.",
+  httpsStaticDomainSave: "Save domain",
+  httpsStaticDomainSaved: "Static domain saved",
+  httpsStaticDomainChange: "Change domain",
+  httpsStaticDomainSet: "Set static domain",
+  httpsStaticDomainShort: "Static domain",
   terminal: "Terminal",
   openConfigFolder: "Open config folder",
   startAllServices: "Start All Services",
@@ -1275,7 +1298,7 @@ const en: Translations = {
   projectDomainsTitle: "Project domains",
   projectDomainsToggle: "Open each project at <folder>.localhost",
   projectDomainsOnHint:
-    "Every folder opens at both http://localhost:{port}/<folder>/ and http://<folder>.localhost:{port}/ (from public/ when it has one). Turn this off if your app misbehaves at the root of its own domain.",
+    "Every folder opens at both http://localhost:{port}/<folder>/ and http://<folder>.localhost — on port 80 when it is free at web-server start, otherwise :{port} (from public/ when it has one). Turn this off if your app misbehaves at the root of its own domain.",
   projectDomainsOffHint:
     "Off: projects open only at http://localhost:{port}/<folder>/. Press Save and CHAMP restarts the web server.",
   workersHelp:

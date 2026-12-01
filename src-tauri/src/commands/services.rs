@@ -129,6 +129,12 @@ pub async fn set_ngrok_authtoken(
     crate::tunnel::set_ngrok_authtoken(&token)
 }
 
+/// Save (or clear, when empty) the reserved ngrok domain HTTPS Preview uses.
+#[tauri::command]
+pub async fn set_ngrok_domain(domain: String) -> Result<crate::tunnel::HttpsTunnelStatus, String> {
+    crate::tunnel::set_ngrok_domain(&domain)
+}
+
 /// Stop the public tunnel and every service.
 pub(crate) async fn stop_tunnel_and_services(
     app: &AppHandle,

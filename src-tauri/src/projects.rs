@@ -37,9 +37,16 @@ pub fn domain_label(folder: &str) -> Option<String> {
     Some(folder.to_ascii_lowercase())
 }
 
-/// `http://<folder>.localhost:<port>/`, when the folder can have a domain.
+/// `http://<folder>.localhost/` (port 80) or `http://<folder>.localhost:<port>/`,
+/// when the folder can have a domain.
 pub fn domain_url(folder: &str, web_port: u16) -> Option<String> {
-    domain_label(folder).map(|label| format!("http://{label}.localhost:{web_port}/"))
+    domain_label(folder).map(|label| {
+        if web_port == 80 {
+            format!("http://{label}.localhost/")
+        } else {
+            format!("http://{label}.localhost:{web_port}/")
+        }
+    })
 }
 
 /// The project's domain URL when project domains are on (Settings →
@@ -335,6 +342,10 @@ mod tests {
         assert_eq!(
             domain_url("shop", 8080).as_deref(),
             Some("http://shop.localhost:8080/")
+        );
+        assert_eq!(
+            domain_url("shop", 80).as_deref(),
+            Some("http://shop.localhost/")
         );
         assert_eq!(domain_label("my-app2").as_deref(), Some("my-app2"));
         assert_eq!(

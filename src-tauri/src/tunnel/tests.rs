@@ -16,6 +16,30 @@ fn ignores_lines_without_public_url() {
 }
 
 #[test]
+fn reserved_domain_accepts_hosts_and_urls_and_rejects_junk() {
+    assert_eq!(
+        normalize_ngrok_domain("top-deadly-squirrel.ngrok-free.app").unwrap(),
+        "top-deadly-squirrel.ngrok-free.app"
+    );
+    assert_eq!(
+        normalize_ngrok_domain(" https://Top-Deadly-Squirrel.ngrok-free.app/ ").unwrap(),
+        "top-deadly-squirrel.ngrok-free.app"
+    );
+    assert_eq!(normalize_ngrok_domain("  ").unwrap(), "");
+    for bad in [
+        "not a domain",
+        "singlelabel",
+        "-bad.ngrok-free.app",
+        "bad-.ngrok-free.app",
+        "a..b",
+        "http://",
+        "a b.ngrok-free.app",
+    ] {
+        assert!(normalize_ngrok_domain(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn request_lines_cannot_set_the_public_url() {
     let line = r#"lvl=info msg="join connections" obj=join url=https://attacker.example"#;
     assert!(extract_ngrok_url(line).is_none());

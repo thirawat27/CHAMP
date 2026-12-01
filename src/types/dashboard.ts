@@ -9,6 +9,7 @@ export const DEFAULT_TUNNEL_STATUS: HttpsTunnelStatus = {
   log_path: null,
   pid: null,
   authtoken_configured: false,
+  configured_domain: "",
 };
 
 type NoticeTone = "info" | "success" | "error";

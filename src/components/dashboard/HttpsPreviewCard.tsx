@@ -23,19 +23,36 @@ export function HttpsPreviewCard({
     stopHttpsTunnel,
     copyHttpsTunnelUrl,
     saveNgrokAuthtoken,
+    saveNgrokDomain,
   } = tunnel;
   const [tokenDraft, setTokenDraft] = useState("");
   const [editingToken, setEditingToken] = useState(false);
+  const [domainDraft, setDomainDraft] = useState("");
+  const [editingDomain, setEditingDomain] = useState(false);
   // Hidden until the first status loads, so a saved token never flashes the form.
   const showTokenForm =
     tunnelStatusLoaded &&
     !tunnelStatus.running &&
     (!tunnelStatus.authtoken_configured || editingToken);
+  const configuredDomain = tunnelStatus.configured_domain ?? "";
+  // Collapsed by default: a tall form here pushes the rest of the rail down.
+  const showDomainForm =
+    tunnelStatusLoaded &&
+    !tunnelStatus.running &&
+    tunnelStatus.authtoken_configured &&
+    editingDomain;
 
   const submitToken = async () => {
     if (await saveNgrokAuthtoken(tokenDraft.trim())) {
       setTokenDraft("");
       setEditingToken(false);
+    }
+  };
+
+  const submitDomain = async () => {
+    if (await saveNgrokDomain(domainDraft.trim())) {
+      setDomainDraft("");
+      setEditingDomain(false);
     }
   };
 
@@ -110,9 +127,54 @@ export function HttpsPreviewCard({
           </div>
         </form>
       )}
+      {showDomainForm && (
+        <form
+          className="https-tunnel-token"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submitDomain();
+          }}
+        >
+          <span className="https-domain-label">{t.httpsStaticDomainShort}</span>
+          <input
+            id="ngrok-domain"
+            aria-label={t.httpsStaticDomain}
+            title={t.httpsStaticDomainHelp}
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="top-deadly-squirrel.ngrok-free.app"
+            value={domainDraft}
+            onChange={(event) => setDomainDraft(event.target.value)}
+          />
+          <div className="https-tunnel-grid">
+            <button type="submit" className="btn-primary compact">
+              {t.httpsStaticDomainSave}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary compact"
+              onClick={() => {
+                setDomainDraft("");
+                setEditingDomain(false);
+              }}
+            >
+              {t.cancel}
+            </button>
+          </div>
+        </form>
+      )}
+      {tunnelStatusLoaded && !tunnelStatus.running && configuredDomain !== "" && !editingDomain && (
+        <div className="https-domain">
+          <span className="https-domain-label">{t.httpsStaticDomainShort}</span>
+          <code className="https-domain-value" title={configuredDomain}>
+            {configuredDomain}
+          </code>
+        </div>
+      )}
       <div className="https-tunnel-actions">
         {tunnelReady && (
-          <>
+          <div className="https-tunnel-grid">
             <button
               type="button"
               className="btn-secondary compact"
@@ -129,11 +191,11 @@ export function HttpsPreviewCard({
             >
               <Copy size={14} /> {t.httpsTunnelCopy}
             </button>
-          </>
+          </div>
         )}
         <button
           type="button"
-          className={`compact ${tunnelStatus.running ? "btn-secondary danger" : "btn-primary"}`}
+          className={`https-tunnel-main compact ${tunnelStatus.running ? "btn-secondary danger" : "btn-primary"}`}
           onClick={tunnelStatus.running ? stopHttpsTunnel : startHttpsTunnel}
           disabled={Boolean(tunnelBusy)}
         >
@@ -152,15 +214,35 @@ export function HttpsPreviewCard({
                 ? t.httpsTunnelStop
                 : t.httpsTunnelStart}
         </button>
-        {tunnelStatus.authtoken_configured && !tunnelStatus.running && !editingToken && (
-          <button
-            type="button"
-            className="btn-secondary compact"
-            onClick={() => setEditingToken(true)}
-          >
-            {t.httpsTunnelTokenChange}
-          </button>
-        )}
+        {tunnelStatus.authtoken_configured &&
+          !tunnelStatus.running &&
+          (!editingToken || !editingDomain) && (
+            <div className="https-tunnel-grid">
+              {!editingToken && (
+                <button
+                  type="button"
+                  className="btn-secondary compact"
+                  onClick={() => setEditingToken(true)}
+                >
+                  {t.httpsTunnelTokenChange}
+                </button>
+              )}
+              {!editingDomain && (
+                <button
+                  type="button"
+                  className="btn-secondary compact"
+                  onClick={() => {
+                    setDomainDraft(configuredDomain);
+                    setEditingDomain(true);
+                  }}
+                >
+                  {configuredDomain !== ""
+                    ? t.httpsStaticDomainChange
+                    : t.httpsStaticDomainSet}
+                </button>
+              )}
+            </div>
+          )}
       </div>
     </section>
   );

@@ -533,7 +533,11 @@ pub fn profiles_for_project(project: Option<&str>) -> Result<EnvProfilesReply, S
     let (web_url, database, framework) = match project {
         Some(name) => {
             let info = crate::projects::detect(name)?;
-            let url = crate::projects::site_url(name, web_port, settings.project_domains);
+            let url = crate::projects::site_url(
+                name,
+                crate::process::manager::domain_web_port(web_port),
+                settings.project_domains,
+            );
             (
                 url,
                 Some(database_name_for(name)),
