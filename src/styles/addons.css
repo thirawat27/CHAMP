@@ -60,7 +60,7 @@
   top: -18px;
   z-index: 2;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   border-radius: var(--radius);
@@ -472,6 +472,23 @@
 .addons-env-actions {
   display: flex;
   gap: 8px;
+}
+
+/* Quick app progress: the newest Composer lines, scrolled to the end. */
+.quick-app-log {
+  max-height: 220px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.backup-now-row {
+  align-items: flex-end;
+}
+
+.backup-confirm {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--color-error) 45%, var(--border-color));
 }
 
 .addons-env-lines {

@@ -7,6 +7,7 @@ mod config;
 #[cfg(test)]
 mod config_agent_edge_tests;
 mod constants;
+mod dbbackup;
 mod doctor;
 mod download;
 #[cfg(test)]
@@ -18,6 +19,7 @@ mod metrics;
 mod php_settings;
 mod process;
 mod projects;
+mod quickapp;
 mod runtime;
 mod sync_util;
 mod tunnel;
@@ -84,6 +86,7 @@ pub fn run() {
 
             doctor::spawn_default_model_download(app.handle().clone());
             tunnel::spawn_stale_agent_cleanup();
+            dbbackup::spawn_scheduler(app.handle().clone());
 
             if crate::config::AppSettings::load().auto_start_services {
                 // Starting PHP writes php.ini and its command-line copy.
@@ -183,6 +186,15 @@ pub fn run() {
             addons::workers::remove_worker,
             addons::workers::start_worker,
             addons::workers::stop_worker,
+            // Database backups
+            dbbackup::get_backups,
+            dbbackup::backup_database,
+            dbbackup::restore_backup,
+            dbbackup::delete_backup,
+            dbbackup::set_backup_settings,
+            // Quick app (new project from a template)
+            quickapp::get_quick_app_templates,
+            quickapp::create_quick_app,
             addons::get_mailpit_message_count,
             // Log Doctor
             doctor::diagnose_service,

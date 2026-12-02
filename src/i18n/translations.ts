@@ -407,6 +407,57 @@ export interface Translations {
   workerPickProject: string;
   workerCommand: string;
   workerCommandHelp: string;
+  quickAppTab: string;
+  quickAppHelp: string;
+  quickAppName: string;
+  quickAppNameHelp: string;
+  quickAppNameTaken: string;
+  quickAppTemplate: string;
+  quickAppPackage: string;
+  quickAppCreateDb: string;
+  quickAppComposerNote: string;
+  quickAppCreate: string;
+  quickAppCreating: string;
+  quickAppDone: string;
+  quickAppOpenSite: string;
+  quickAppOpenFolder: string;
+  quickAppTerminal: string;
+  projectsNew: string;
+  projectsEmpty: string;
+  projectsFilter: string;
+  projectsNoMatch: string;
+  projectsPlainPhp: string;
+  projectsStartFirst: string;
+  projectOpenSite: string;
+  projectOpenFolder: string;
+  projectTerminal: string;
+  projectConfig: string;
+  backupsTab: string;
+  backupsHelp: string;
+  backupsNotRunning: string;
+  backupDatabase: string;
+  backupAllDatabases: string;
+  backupNow: string;
+  backupOpenFolder: string;
+  backupEmpty: string;
+  backupAutoBadge: string;
+  backupRestore: string;
+  backupRestoreTarget: string;
+  backupRestoreWarning: string;
+  backupConfirmRestore: string;
+  backupRestored: string;
+  backupSafetyCopy: string;
+  backupSaved: string;
+  backupDelete: string;
+  backupDeleteWarning: string;
+  backupConfirmDelete: string;
+  backupOtherEngine: string;
+  backupAutoTitle: string;
+  backupAutoToggle: string;
+  backupInterval: string;
+  backupKeep: string;
+  backupLastAuto: string;
+  backupNever: string;
   xdebugToggle: string;
   xdebugHelp: string;
   xdebugUnavailable: string;
@@ -844,6 +895,59 @@ const th: Translations = {
   workerCommand: "คำสั่งต่อจาก php",
   workerCommandHelp:
     "คำแรกต้องเป็นไฟล์ในโปรเจกต์ เช่น artisan queue:work หรือ bin/console messenger:consume",
+  quickAppTab: "โปรเจกต์ใหม่",
+  quickAppHelp: "สร้างโฟลเดอร์โปรเจกต์ PHP จากแม่แบบในขั้นเดียว แล้วเปิดได้ทันทีที่ http://<ชื่อ>.localhost",
+  quickAppName: "ชื่อโปรเจกต์",
+  quickAppNameHelp: "ตัวพิมพ์เล็ก ตัวเลข หรือขีด - ขึ้นต้นด้วยตัวอักษร เช่น my-shop",
+  quickAppNameTaken: "มีโฟลเดอร์ชื่อนี้อยู่แล้ว",
+  quickAppTemplate: "แม่แบบ",
+  quickAppPackage: "แพ็กเกจ Composer (vendor/package)",
+  quickAppCreateDb: "สร้างฐานข้อมูลชื่อเดียวกันและใส่ค่าการเชื่อมต่อให้",
+  quickAppComposerNote:
+    "แม่แบบ Composer ต้องใช้อินเทอร์เน็ต ครั้งแรก CHAMP จะดาวน์โหลด Composer และตรวจ SHA-256 ให้ หลังจากนั้นพิมพ์ composer ในเทอร์มินัลของ CHAMP ได้",
+  quickAppCreate: "สร้างโปรเจกต์",
+  quickAppCreating: "กำลังสร้าง...",
+  quickAppDone: "สร้างโปรเจกต์เรียบร้อย",
+  quickAppOpenSite: "เปิดเว็บ",
+  quickAppOpenFolder: "เปิดโฟลเดอร์",
+  quickAppTerminal: "เปิดเทอร์มินัล",
+  projectsNew: "โปรเจกต์ใหม่",
+  projectsEmpty: "ยังไม่มีโปรเจกต์ กด โปรเจกต์ใหม่ เพื่อสร้างจากแม่แบบ หรือวางโฟลเดอร์ลงในโฟลเดอร์ projects",
+  projectsFilter: "ค้นหาโปรเจกต์",
+  projectsNoMatch: "ไม่พบโปรเจกต์ที่ตรงกัน",
+  projectsPlainPhp: "PHP",
+  projectsStartFirst: "เริ่มสแต็กก่อนจึงจะเปิดเว็บได้",
+  projectOpenSite: "เปิดเว็บ",
+  projectOpenFolder: "เปิดโฟลเดอร์",
+  projectTerminal: "เทอร์มินัลในโปรเจกต์นี้",
+  projectConfig: "ค่าตั้งค่าสำหรับโปรเจกต์นี้",
+  backupsTab: "สำรองฐานข้อมูล",
+  backupsHelp:
+    "ไฟล์ SQL ของฐานข้อมูลที่กำลังทำงาน เก็บในโฟลเดอร์ backups ของ CHAMP ไฟล์ที่คุณสำรองเองจะไม่ถูกลบอัตโนมัติ",
+  backupsNotRunning: "เริ่มสแต็กก่อน จึงจะสำรองหรือกู้คืนได้",
+  backupDatabase: "ฐานข้อมูล",
+  backupAllDatabases: "ทุกฐานข้อมูล",
+  backupNow: "สำรองตอนนี้",
+  backupOpenFolder: "เปิดโฟลเดอร์สำรอง",
+  backupEmpty: "ยังไม่มีไฟล์สำรอง",
+  backupAutoBadge: "อัตโนมัติ",
+  backupRestore: "กู้คืน",
+  backupRestoreTarget: "กู้คืนลงฐานข้อมูล",
+  backupRestoreWarning: "ข้อมูลในฐานข้อมูลปลายทางจะถูกเขียนทับ ถ้ามีอยู่แล้ว CHAMP จะสำรองข้อมูลเดิมไว้ให้ก่อน",
+  backupConfirmRestore: "ยืนยันกู้คืน",
+  backupRestored: "กู้คืนเรียบร้อยลงฐานข้อมูล",
+  backupSafetyCopy: "สำรองข้อมูลเดิมไว้ที่",
+  backupSaved: "สำรองแล้ว",
+  backupDelete: "ลบ",
+  backupDeleteWarning: "ลบไฟล์นี้ถาวร กู้กลับไม่ได้",
+  backupConfirmDelete: "ยืนยันลบ",
+  backupOtherEngine: "ไฟล์นี้ทำจากฐานข้อมูลอีกชนิด สลับฐานข้อมูลใน ตั้งค่า ก่อนกู้คืน",
+  backupAutoTitle: "สำรองอัตโนมัติ",
+  backupAutoToggle: "สำรองทุกฐานข้อมูลอัตโนมัติขณะที่ฐานข้อมูลทำงาน",
+  backupInterval: "ทุกกี่ชั่วโมง",
+  backupKeep: "เก็บไว้ต่อฐานข้อมูล",
+  backupLastAuto: "ครั้งล่าสุด",
+  backupNever: "ยังไม่เคย",
   xdebugToggle: "เปิด Xdebug (ดีบักทีละขั้น)",
   xdebugHelp: "เชื่อมต่อเฉพาะเมื่อเรียกด้วย XDEBUG_TRIGGER หรือส่วนขยายเบราว์เซอร์ ให้ IDE ฟังที่พอร์ต {port}",
   xdebugUnavailable:
@@ -1294,6 +1398,64 @@ const en: Translations = {
   workerCommand: "Command after php",
   workerCommandHelp:
     "The first word must be a file in the project, for example artisan queue:work or bin/console messenger:consume",
+  quickAppTab: "New project",
+  quickAppHelp:
+    "Create a PHP project folder from a template in one step. It opens right away at http://<name>.localhost",
+  quickAppName: "Project name",
+  quickAppNameHelp:
+    "Lowercase letters, digits, or hyphens, starting with a letter, for example my-shop",
+  quickAppNameTaken: "A folder with this name already exists",
+  quickAppTemplate: "Template",
+  quickAppPackage: "Composer package (vendor/package)",
+  quickAppCreateDb: "Also create a database with the same name and fill in the connection",
+  quickAppComposerNote:
+    "Composer templates need an internet connection. The first one downloads Composer and checks its SHA-256; after that, composer works in CHAMP's terminal too.",
+  quickAppCreate: "Create project",
+  quickAppCreating: "Creating...",
+  quickAppDone: "Project created",
+  quickAppOpenSite: "Open site",
+  quickAppOpenFolder: "Open folder",
+  quickAppTerminal: "Open terminal",
+  projectsNew: "New project",
+  projectsEmpty:
+    "No projects yet. Press New project to start from a template, or put a folder into the projects folder.",
+  projectsFilter: "Find a project",
+  projectsNoMatch: "No project matches",
+  projectsPlainPhp: "PHP",
+  projectsStartFirst: "Start the stack to open the site",
+  projectOpenSite: "Open site",
+  projectOpenFolder: "Open folder",
+  projectTerminal: "Terminal in this project",
+  projectConfig: "Configuration for this project",
+  backupsTab: "Database backups",
+  backupsHelp:
+    "SQL dumps of the running database, kept in CHAMP's backups folder. Backups you make yourself are never deleted automatically.",
+  backupsNotRunning: "Start the stack to back up or restore.",
+  backupDatabase: "Database",
+  backupAllDatabases: "All databases",
+  backupNow: "Back up now",
+  backupOpenFolder: "Open backups folder",
+  backupEmpty: "No backups yet",
+  backupAutoBadge: "Auto",
+  backupRestore: "Restore",
+  backupRestoreTarget: "Restore into database",
+  backupRestoreWarning:
+    "The target database is overwritten. If it exists, CHAMP backs up its current data first.",
+  backupConfirmRestore: "Confirm restore",
+  backupRestored: "Restored into database",
+  backupSafetyCopy: "Previous data saved as",
+  backupSaved: "Backed up",
+  backupDelete: "Delete",
+  backupDeleteWarning: "This deletes the file permanently.",
+  backupConfirmDelete: "Confirm delete",
+  backupOtherEngine:
+    "This file was made with the other database engine. Switch the database in Settings before restoring.",
+  backupAutoTitle: "Automatic backups",
+  backupAutoToggle: "Back up every database automatically while the database runs",
+  backupInterval: "Every (hours)",
+  backupKeep: "Keep per database",
+  backupLastAuto: "Last run",
+  backupNever: "Never",
   xdebugToggle: "Xdebug (step debugging)",
   xdebugHelp:
     "Connects only when a request asks (XDEBUG_TRIGGER or the browser extension). Have your IDE listen on port {port}.",

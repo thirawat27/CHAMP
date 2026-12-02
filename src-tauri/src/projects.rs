@@ -102,6 +102,9 @@ pub struct ProjectInfo {
     pub has_vendor: bool,
     pub has_env: bool,
     pub has_env_example: bool,
+    /// Where the project opens (`site_url`); filled in by the IPC listing,
+    /// `None` from a bare `inspect`.
+    pub url: Option<String>,
 }
 
 /// Composer packages that identify a framework, checked in order.
@@ -181,6 +184,7 @@ pub fn inspect(path: &Path) -> ProjectInfo {
         has_vendor: path.join("vendor").join("autoload.php").is_file(),
         has_env: path.join(".env").is_file(),
         has_env_example: path.join(".env.example").is_file(),
+        url: None,
     }
 }
 

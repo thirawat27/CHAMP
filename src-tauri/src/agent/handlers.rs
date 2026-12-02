@@ -21,7 +21,7 @@ pub(super) const SUPPORTED_PROTOCOL_VERSIONS: [&str; 4] =
 pub(super) const SERVER_INSTRUCTIONS: &str = "CHAMP runs a local PHP stack for any framework: Caddy (web server) -> PHP-FPM -> MySQL or PostgreSQL, with phpMyAdmin or Adminer, plus optional add-ons (Redis, Mailpit, Meilisearch, user-registered custom services) and per-project background PHP tasks. \
 Each project folder is served at http://localhost:<web port>/<folder>/ and, while project domains are on (the default; see get_environment), also at the root of its own origin, http://<folder>.localhost/ on port 80 when CHAMP could bind it, otherwise http://<folder>.localhost:<web port>/ (from public/ when it has one). Use the url that get_project returns as the app URL. \
 Before configuring a project call get_project: it detects the framework (Laravel, Symfony, WordPress, CodeIgniter, CakePHP, Slim, Yii, Laminas, Drupal, plain PHP) and returns ready configuration lines in that framework's convention; get_env_profiles gives every convention. PHP already receives CHAMP_* environment variables, so plain PHP needs no .env. \
-Use create_database, list_tables, and describe_table instead of asking the user to open phpMyAdmin. Mailpit catches all mail: list_mail / read_mail verify emails and give their links. \
+Use create_database, list_tables, and describe_table instead of asking the user to open phpMyAdmin. Call backup_database before a risky migration; list_backups shows the dumps (only the user restores them). Mailpit catches all mail: list_mail / read_mail verify emails and give their links. \
 When something is in the error state call diagnose_service (core) or read_addon_log (add-ons) before changing anything; for port conflicts call check_ports, then update_settings or set_addon_port. \
 Everything the Settings window does is available: get_settings, update_settings (ports, startup), list_php_versions / install_php_version / switch_php_version, switch_database_engine, switch_database_tool, install_addon, set_addon_enabled, set_addon_port, set_xdebug, list_php_extensions / set_php_extension (saved per PHP version), set_php_ini (memory_limit, upload sizes, ...). Custom add-ons, background tasks, and the ngrok authtoken are defined by the user only.get_https_preview / start_https_preview give a public HTTPS URL for webhooks or phone testing. \
 Tools that change things are missing when the user turned on read-only mode. Nothing here drops data or runs arbitrary SQL or shell commands.";
@@ -425,6 +425,26 @@ pub(super) async fn call_tool(
         },
         "list_databases" | "create_database" => {
             database_tool(&ctx.app, name, args).await.map(|v| (v, None))
+        }
+        "list_backups" => crate::dbbackup::overview(&ctx.app)
+            .await
+            .and_then(|overview| serde_json::to_value(overview).map_err(|e| e.to_string()))
+            .map(|v| (v, None)),
+        "backup_database" => {
+            let database = args["name"].as_str().map(str::to_string);
+            let outcome = crate::dbbackup::backup_now(&ctx.app, database.clone()).await;
+            emit_activity(
+                &ctx.app,
+                name,
+                Some(active_database()),
+                database.as_deref(),
+                &outcome,
+            );
+            outcome
+                .and_then(|made| {
+                    serde_json::to_value(json!({ "backups": made })).map_err(|e| e.to_string())
+                })
+                .map(|v| (v, None))
         }
         "get_https_preview" | "start_https_preview" | "stop_https_preview" => {
             https_preview_tool(&ctx.app, name).await.map(|v| (v, None))

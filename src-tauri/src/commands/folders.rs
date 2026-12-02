@@ -106,6 +106,13 @@ pub(super) fn runtime_bin_dirs() -> Vec<PathBuf> {
             }
         }
     }
+    // `composer` shims, once Quick app has downloaded Composer.
+    if let Ok(paths) = get_app_data_paths() {
+        let composer = paths.runtime_dir.join("composer");
+        if composer.join("composer.phar").is_file() {
+            dirs.push(composer);
+        }
+    }
     dirs
 }
 
@@ -172,9 +179,19 @@ pub async fn get_download_dir() -> Result<String, String> {
 /// one, when `name` is given), sorted by name.
 pub fn project_infos(name: Option<&str>) -> Result<Vec<crate::projects::ProjectInfo>, String> {
     let paths = get_app_data_paths()?;
+    let settings = crate::config::AppSettings::load();
+    let web_port = crate::process::manager::domain_web_port(settings.web_port);
+    let with_url = |mut info: crate::projects::ProjectInfo| {
+        info.url = Some(crate::projects::site_url(
+            &info.name,
+            web_port,
+            settings.project_domains,
+        ));
+        info
+    };
     if let Some(name) = name {
         let dir = crate::projects::project_dir(&paths.projects_dir, name)?;
-        return Ok(vec![crate::projects::inspect(&dir)]);
+        return Ok(vec![with_url(crate::projects::inspect(&dir))]);
     }
     let mut infos: Vec<_> = fs::read_dir(&paths.projects_dir)
         .map(|entries| {
@@ -182,7 +199,7 @@ pub fn project_infos(name: Option<&str>) -> Result<Vec<crate::projects::ProjectI
                 .flatten()
                 .filter(|entry| entry.path().is_dir())
                 .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
-                .map(|entry| crate::projects::inspect(&entry.path()))
+                .map(|entry| with_url(crate::projects::inspect(&entry.path())))
                 .collect()
         })
         .unwrap_or_default();

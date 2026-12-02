@@ -24,10 +24,12 @@ import { usePhpUpdate } from "../hooks/usePhpUpdate";
 import { useServices } from "../hooks/useServices";
 import { useStatusPolling } from "../hooks/useStatusPolling";
 import { useToast } from "../hooks/useToast";
-import { AddonsModal } from "./AddonsModal";
+import { useProjectList } from "../hooks/useProjects";
+import { AddonsModal, AddonsTab } from "./AddonsModal";
 import { AddonsCard } from "./dashboard/AddonsCard";
 import { HttpsPreviewCard } from "./dashboard/HttpsPreviewCard";
 import { NoticeToast } from "./dashboard/NoticeToast";
+import { ProjectsCard } from "./dashboard/ProjectsCard";
 import { RailShortcuts } from "./dashboard/RailShortcuts";
 import { RequestPath } from "./dashboard/RequestPath";
 import { TitleBar } from "./dashboard/TitleBar";
@@ -47,6 +49,8 @@ export function Dashboard() {
   const [showHelp, setShowHelp] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [showAddons, setShowAddons] = useState(false);
+  // Where the Add-ons window opens when a dashboard shortcut opened it.
+  const [addonsTarget, setAddonsTarget] = useState<{ tab?: AddonsTab; project?: string }>({});
   const [doctorService, setDoctorService] = useState<ServiceType | null>(null);
 
   const { notice, notify, dismiss } = useToast();
@@ -70,6 +74,15 @@ export function Dashboard() {
   const { openExternal, openFolder, openTerminal } = useDesktopActions(notify);
   const addons = useAddons();
   const { refresh: refreshAddons } = addons;
+  const projectList = useProjectList();
+  const { refresh: refreshProjects } = projectList;
+
+  // Folders appear and disappear outside CHAMP (Explorer, git clone).
+  useEffect(() => {
+    const onFocus = () => void refreshProjects();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshProjects]);
 
   const refreshAll = useCallback(
     () => Promise.all([refreshStatuses(), refreshTunnelStatus()]),
@@ -143,7 +156,14 @@ export function Dashboard() {
     () => setShowSettings((prev) => (prev && settingsBusy.current ? prev : !prev)),
     []
   );
-  const openAddons = useCallback(() => setShowAddons(true), []);
+  const openAddons = useCallback(() => {
+    setAddonsTarget({});
+    setShowAddons(true);
+  }, []);
+  const openAddonsAt = useCallback((tab: AddonsTab, project?: string) => {
+    setAddonsTarget({ tab, project });
+    setShowAddons(true);
+  }, []);
   const mailInboxUrl =
     addons.addons.find((addon) => addon.kind === "mailpit" && addon.web_url)?.web_url ?? null;
 
@@ -208,65 +228,78 @@ export function Dashboard() {
         />
 
         <div className="workspace-grid">
-          <section className="service-grid" aria-label={t.services}>
-            {stackServiceTypes.map((serviceType) => {
-              const service = serviceMap[serviceType];
-              if (!service) return null;
-              const isDatabase = serviceType === DATABASE_ENGINE_SERVICES[databaseEngine];
-              const busyServiceCommand = busy?.endsWith(serviceType)
-                ? (busy.split(":")[0] as ServiceCommand)
-                : null;
-              return (
-                <ServiceCard
-                  // One card for the database role, whichever engine fills it.
-                  key={isDatabase ? "database" : serviceType}
-                  serviceType={serviceType}
-                  state={service.state}
-                  port={service.port}
-                  error={service.error_message}
-                  engineSwitch={
-                    isDatabase
-                      ? {
-                          value: databaseEngine,
-                          installed: {
-                            mysql: Boolean(installedVersions.mysql),
-                            postgresql: Boolean(installedVersions.postgresql),
-                          },
-                          switching: switchingEngine,
-                          percent: switchPercent,
-                          onChange: switchEngine,
-                        }
-                      : undefined
-                  }
-                  toolSwitch={
-                    isDatabase
-                      ? {
-                          value: databaseTool,
-                          installed: {
-                            phpmyadmin: Boolean(installedVersions.phpmyadmin),
-                            adminer: Boolean(installedVersions.adminer),
-                          },
-                          switching: switchingTool,
-                          percent: switchPercent,
-                          onChange: switchTool,
-                        }
-                      : undefined
-                  }
-                  busy={Boolean(busyServiceCommand)}
-                  actionsLocked={operationBusy}
-                  busyLabel={
-                    busyServiceCommand
-                      ? t[SERVICE_COMMAND_COPY[busyServiceCommand].buttonLabelKey]
-                      : undefined
-                  }
-                  onStart={() => runServiceCommand("start_service", serviceType)}
-                  onStop={() => runServiceCommand("stop_service", serviceType)}
-                  onRestart={() => runServiceCommand("restart_service", serviceType)}
-                  onDiagnose={() => setDoctorService(serviceType)}
-                />
-              );
-            })}
-          </section>
+          <div className="workspace-main">
+            <section className="service-grid" aria-label={t.services}>
+              {stackServiceTypes.map((serviceType) => {
+                const service = serviceMap[serviceType];
+                if (!service) return null;
+                const isDatabase = serviceType === DATABASE_ENGINE_SERVICES[databaseEngine];
+                const busyServiceCommand = busy?.endsWith(serviceType)
+                  ? (busy.split(":")[0] as ServiceCommand)
+                  : null;
+                return (
+                  <ServiceCard
+                    // One card for the database role, whichever engine fills it.
+                    key={isDatabase ? "database" : serviceType}
+                    serviceType={serviceType}
+                    state={service.state}
+                    port={service.port}
+                    error={service.error_message}
+                    engineSwitch={
+                      isDatabase
+                        ? {
+                            value: databaseEngine,
+                            installed: {
+                              mysql: Boolean(installedVersions.mysql),
+                              postgresql: Boolean(installedVersions.postgresql),
+                            },
+                            switching: switchingEngine,
+                            percent: switchPercent,
+                            onChange: switchEngine,
+                          }
+                        : undefined
+                    }
+                    toolSwitch={
+                      isDatabase
+                        ? {
+                            value: databaseTool,
+                            installed: {
+                              phpmyadmin: Boolean(installedVersions.phpmyadmin),
+                              adminer: Boolean(installedVersions.adminer),
+                            },
+                            switching: switchingTool,
+                            percent: switchPercent,
+                            onChange: switchTool,
+                          }
+                        : undefined
+                    }
+                    busy={Boolean(busyServiceCommand)}
+                    actionsLocked={operationBusy}
+                    busyLabel={
+                      busyServiceCommand
+                        ? t[SERVICE_COMMAND_COPY[busyServiceCommand].buttonLabelKey]
+                        : undefined
+                    }
+                    onStart={() => runServiceCommand("start_service", serviceType)}
+                    onStop={() => runServiceCommand("stop_service", serviceType)}
+                    onRestart={() => runServiceCommand("restart_service", serviceType)}
+                    onDiagnose={() => setDoctorService(serviceType)}
+                  />
+                );
+              })}
+            </section>
+
+            <ProjectsCard
+              projects={projectList.projects}
+              loaded={projectList.loaded}
+              webServerRunning={isCaddyRunning}
+              openExternal={openExternal}
+              openFolder={openFolder}
+              openTerminal={openTerminal}
+              onNewProject={() => openAddonsAt("new")}
+              onConfigure={(project) => openAddonsAt("config", project)}
+            />
+          </div>
 
           <aside className="side-rail">
             <HttpsPreviewCard tunnel={tunnel} openExternal={openExternal} />
@@ -336,9 +369,15 @@ export function Dashboard() {
         <AddonsModal
           controller={addons}
           logsDir={appPaths?.logs_dir}
-          onClose={() => setShowAddons(false)}
+          onClose={() => {
+            setShowAddons(false);
+            // Quick app may have added a folder.
+            void refreshProjects();
+          }}
           openExternal={openExternal}
           openFolder={openFolder}
+          initialTab={addonsTarget.tab}
+          initialProject={addonsTarget.project}
         />
       )}
 

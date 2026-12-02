@@ -23,7 +23,10 @@ Built-in features:
 - Add-on services (optional, off by default): Redis, Mailpit, Meilisearch, Centrifugo (realtime), RustFS (S3 storage), plus user-registered custom add-ons. Managed in their own window (`Ctrl+E`), which also holds framework env profiles and project background tasks; a compact rail card appears only while one is in use
 - Framework support beyond Laravel: project detection (`projects.rs`), env profiles for Laravel, Symfony, WordPress, CodeIgniter, CakePHP, generic DSN, and `CHAMP_*` getenv (`envprofile.rs`), Xdebug toggle (`xdebug.rs`)
 
-Optional Node.js / Python / Go / Ruby runtimes and project templates were removed in 1.4.0. Do not reintroduce them.
+- Quick app (`quickapp.rs`, New project tab): a project folder from a PHP-only template (Blank, a fixed Composer skeleton, a validated `vendor/package`, or WordPress), with an optional database written into Laravel `.env` / `wp-config.php`. Composer lives in `runtime/composer/` (SHA-256 checked, `composer` shims on the terminal `PATH`); WordPress zips are checked against WordPress.org's SHA-1. Nothing runs a shell or a user-typed command line.
+- Database backups (`dbbackup.rs`, Database backups tab): `mysqldump` / `pg_dump` into `backups/` (manual, never pruned) and `backups/auto/` (schedule in `settings.database_backup`, pruned to `keep` per database); restore backs up an existing target first and is UI-only
+
+Optional Node.js / Python / Go / Ruby runtimes and their project templates were removed in 1.4.0. Do not reintroduce them; Quick app stays PHP-only.
 
 All writable data is stored under the CHAMP user data directory or a configured portable directory.
 
@@ -135,6 +138,8 @@ src-tauri/src/
 - Add-ons: `get_addons_status`, `install_addon`, `start_addon`, `stop_addon`, `configure_addon` (enable/ports; restarts PHP when the mail route or env changes), `save_custom_addon`, `remove_custom_addon`, `get_mailpit_message_count`
 - Projects and frameworks: `get_project_info`, `get_env_profiles`
 - Background tasks: `get_workers`, `save_worker`, `remove_worker`, `start_worker`, `stop_worker`
+- Quick app: `get_quick_app_templates`, `create_quick_app` (emits `quick-app-progress`)
+- Backups: `get_backups`, `backup_database`, `restore_backup`, `delete_backup`, `set_backup_settings` (dedicated command; `save_settings` keeps `database_backup`)
 - Xdebug: `get_xdebug_status`, `set_xdebug`
 - PHP extensions: `get_php_extensions`, `set_php_extension` (saved at once, PHP restarts)
 - Log Doctor: `diagnose_service`, `get_log_doctor_status`, `download_log_doctor_model`, `remove_log_doctor_model`
@@ -145,8 +150,8 @@ src-tauri/src/
 
 Defined in `src-tauri/src/agent/tools.rs` and `agent/handlers.rs` (database helpers in `agent/database.rs`, add-on/mail/project/PHP/worker tools in `agent/extended.rs`, resources and prompts in `agent/resources.rs`); client setup snippets in `src/utils/agentSnippets.ts`. Protocol versions up to `2025-11-25`; capabilities: tools, resources (`champ://...`), prompts. JSON responses only, so nothing is announced as `listChanged`.
 
-- Read: `get_status`, `get_environment`, `list_projects`, `get_project`, `get_env_profiles`, `read_logs`, `diagnose_service`, `list_databases`, `list_tables`, `describe_table`, `get_https_preview`, `get_addons`, `read_addon_log`, `list_mail`, `read_mail`, `get_php_info`, `list_php_extensions`, `list_workers`, `get_settings`, `check_ports`, `list_php_versions`, `get_system_info`
-- Write (listed in `WRITE_TOOLS`, hidden and refused in read-only mode): `start_stack`, `stop_stack`, `restart_stack`, `start_service`, `stop_service`, `restart_service`, `create_database`, `start_https_preview`, `stop_https_preview`, `start_addon`, `stop_addon`, `set_addon_enabled`, `switch_php_version`, `set_xdebug`, `start_worker`, `stop_worker`, `update_settings`, `install_php_version`, `switch_database_engine`, `switch_database_tool`, `install_addon`, `set_addon_port`, `set_php_extension`, `set_php_ini` (control tools in `agent/control.rs`; agents can do everything the Settings window does except define custom add-ons, background tasks, the ngrok authtoken, or connector settings)
+- Read: `get_status`, `get_environment`, `list_projects`, `get_project`, `get_env_profiles`, `read_logs`, `diagnose_service`, `list_databases`, `list_backups`, `list_tables`, `describe_table`, `get_https_preview`, `get_addons`, `read_addon_log`, `list_mail`, `read_mail`, `get_php_info`, `list_php_extensions`, `list_workers`, `get_settings`, `check_ports`, `list_php_versions`, `get_system_info`
+- Write (listed in `WRITE_TOOLS`, hidden and refused in read-only mode): `start_stack`, `stop_stack`, `restart_stack`, `start_service`, `stop_service`, `restart_service`, `create_database`, `backup_database`, `start_https_preview`, `stop_https_preview`, `start_addon`, `stop_addon`, `set_addon_enabled`, `switch_php_version`, `set_xdebug`, `start_worker`, `stop_worker`, `update_settings`, `install_php_version`, `switch_database_engine`, `switch_database_tool`, `install_addon`, `set_addon_port`, `set_php_extension`, `set_php_ini` (control tools in `agent/control.rs`; agents can do everything the Settings window does except define custom add-ons, background tasks, the ngrok authtoken, or connector settings)
 - Write tools emit `agent-activity` so the dashboard shows a notification. Never add a tool that drops data or runs arbitrary SQL/shell commands. Schema tools run fixed catalog queries with validated identifiers. Agents may start/stop custom add-ons and workers but never create or edit them.
 
 ## Runtime Catalog
@@ -162,6 +167,8 @@ Release builds (`.github/workflows/release.yml`): Windows x64, macOS Apple Silic
 ```text
 CHAMP/
   addons/        add-on data (redis/, mailpit/mailpit.db, meilisearch/, centrifugo/config.json, rustfs/data/, custom/<id>/)
+  backups/       <engine>_<db>_<UTC stamp>.sql dumps; auto/ holds scheduled ones and .last-run
+  composer/      COMPOSER_HOME for Quick app
   config/        settings.json, agent-token, runtime-config.json override,
                  php.ini (generated on every PHP start), php-user.ini (the user's, never overwritten)
   logs/

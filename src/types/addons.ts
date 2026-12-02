@@ -102,6 +102,8 @@ export interface ProjectInfo {
   has_vendor: boolean;
   has_env: boolean;
   has_env_example: boolean;
+  /** Where the project opens (its `.localhost` domain or the path URL). */
+  url?: string | null;
 }
 
 /** A long-running PHP command for one project. */
@@ -184,4 +186,86 @@ export function splitArgs(line: string): string[] {
   }
   if (inArg) args.push(current);
   return args;
+}
+
+/** `get_quick_app_templates`: one Quick app template. */
+export interface QuickAppTemplate {
+  id: string;
+  name: string;
+  /** The Composer package, when the template is one. */
+  package: string | null;
+  needs_composer: boolean;
+}
+
+/** `create_quick_app` request. */
+export interface QuickAppRequest {
+  name: string;
+  template: string;
+  package?: string | null;
+  create_database: boolean;
+}
+
+/** `create_quick_app` result. */
+export interface QuickAppResult {
+  project: string;
+  path: string;
+  url: string;
+  database: string | null;
+  notes: string[];
+}
+
+/** Project folder names that are also `.localhost` labels (mirrors `quickapp::validate_name`). */
+export function isValidProjectName(name: string): boolean {
+  return (
+    /^[a-z][a-z0-9-]{0,62}$/.test(name) &&
+    !name.endsWith("-") &&
+    name !== "phpmyadmin" &&
+    name !== "adminer"
+  );
+}
+
+/** Composer `vendor/package` names (mirrors `quickapp::valid_package`). */
+export function isValidComposerPackage(name: string): boolean {
+  const part = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/;
+  const pieces = name.split("/");
+  return (
+    pieces.length === 2 &&
+    pieces.every((piece) => piece.length <= 100 && part.test(piece)) &&
+    !name.includes("..") &&
+    !name.includes("__")
+  );
+}
+
+/** One SQL dump in CHAMP's backups folder. */
+export interface BackupEntry {
+  file: string;
+  path: string;
+  engine: "mysql" | "postgresql";
+  database: string;
+  size: number;
+  modified_ms: number;
+  auto: boolean;
+}
+
+export interface BackupSettings {
+  auto: boolean;
+  interval_hours: number;
+  keep: number;
+}
+
+/** `get_backups`. */
+export interface BackupsOverview {
+  folder: string;
+  entries: BackupEntry[];
+  settings: BackupSettings;
+  engine: "mysql" | "postgresql";
+  running: boolean;
+  databases: string[];
+  last_auto_ms: number | null;
+}
+
+/** `restore_backup`. */
+export interface RestoreOutcome {
+  database: string;
+  safety_backup: BackupEntry | null;
 }

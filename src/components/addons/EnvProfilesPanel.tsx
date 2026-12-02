@@ -10,6 +10,8 @@ import { AudioManager } from "../../utils/audioManager";
 interface EnvProfilesPanelProps {
   /** Changes whenever an add-on is enabled or moves port, to reload the lines. */
   refreshKey: string;
+  /** Project picked when the panel opens (from the dashboard's projects card). */
+  initialProject?: string;
 }
 
 /**
@@ -17,10 +19,10 @@ interface EnvProfilesPanelProps {
  * framework's convention. The backend builds them (the agent connector
  * reads the same profiles), so this only renders.
  */
-export function EnvProfilesPanel({ refreshKey }: EnvProfilesPanelProps) {
+export function EnvProfilesPanel({ refreshKey, initialProject }: EnvProfilesPanelProps) {
   const { t } = useTranslation();
   const projects = useProjects();
-  const [project, setProject] = useState("");
+  const [project, setProject] = useState(initialProject ?? "");
   const [reply, setReply] = useState<EnvProfilesReply | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const { copied, markCopied } = useCopiedFlag();

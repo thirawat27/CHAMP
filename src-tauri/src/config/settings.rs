@@ -83,9 +83,35 @@ pub struct AppSettings {
     /// Written by `set_php_extension`; `save_settings` keeps what is on disk.
     #[serde(default)]
     pub php_extensions: BTreeMap<String, BTreeMap<String, bool>>,
+    /// Scheduled database dumps. Written by `set_backup_settings`;
+    /// `save_settings` keeps what is on disk.
+    #[serde(default)]
+    pub database_backup: DatabaseBackupSettings,
 }
 
 pub const DEFAULT_XDEBUG_CLIENT_PORT: u16 = 9003;
+
+/// Automatic dumps of every user database of the running engine (see
+/// `dbbackup`). Manual backups are never pruned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DatabaseBackupSettings {
+    pub auto: bool,
+    /// Hours between automatic runs (1-168).
+    pub interval_hours: u32,
+    /// Automatic dumps kept per database (1-100); older ones are deleted.
+    pub keep: u32,
+}
+
+impl Default for DatabaseBackupSettings {
+    fn default() -> Self {
+        Self {
+            auto: false,
+            interval_hours: 24,
+            keep: 7,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -279,6 +305,7 @@ impl Default for AppSettings {
             xdebug: XdebugSettings::default(),
             workers: Vec::new(),
             php_extensions: BTreeMap::new(),
+            database_backup: DatabaseBackupSettings::default(),
         }
     }
 }

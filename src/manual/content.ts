@@ -195,6 +195,13 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: "p",
         text: l(
+          "การ์ด โปรเจกต์ บนหน้าหลักแสดงทุกโปรเจกต์พร้อมเฟรมเวิร์กที่ตรวจพบ ทุกงานกดครั้งเดียว: คลิกชื่อหรือปุ่มลูกศรเพื่อเปิดเว็บ (ต้องเริ่มสแต็กก่อน) ปุ่มโฟลเดอร์ ปุ่มเทอร์มินัลที่เปิดในโฟลเดอร์ของโปรเจกต์นั้น และปุ่มไฟล์ที่เปิดค่าตั้งค่าสำหรับโปรเจกต์นั้นทันที ปุ่ม โปรเจกต์ใหม่ เปิดแบบฟอร์มสร้างจากแม่แบบ เมื่อมีโปรเจกต์ตั้งแต่ 7 รายการจะมีช่องค้นหา รายการอัปเดตเองเมื่อกลับมาที่หน้าต่าง CHAMP",
+          "The Projects card on the dashboard lists every project with its detected framework, each action one click away: click the name or the arrow to open the site (start the stack first), the folder button, a terminal button that opens in that project's folder, and a file button that opens that project's configuration lines directly. New project opens the template form. From 7 projects on, a search box appears. The list refreshes when you come back to the CHAMP window."
+        ),
+      },
+      {
+        kind: "p",
+        text: l(
           "ทุกโฟลเดอร์ยังมีโดเมนของตัวเองที่ `http://<ชื่อโฟลเดอร์>.localhost` — CHAMP ใช้พอร์ต 80 ให้ถ้าว่างตอนเว็บเซิร์ฟเวอร์เริ่ม จึงเปิดได้โดยไม่ต้องพิมพ์พอร์ต (ถ้าพอร์ต 80 ถูกใช้อยู่ จะเป็นที่ `:<พอร์ตเว็บ>` เช่น :8080 แทน และ Linux ที่ไม่มีสิทธิ์พอร์ตต่ำจะยังใช้พอร์ตเว็บอยู่) เว็บจึงอยู่ที่รากของโดเมน ไม่ต้องต่อท้ายด้วย path ถ้าโฟลเดอร์มี `public/index.php` (เช่น Laravel, Symfony) CHAMP ใช้ `public/` เป็นรากเว็บให้เอง เบราว์เซอร์รู้จัก `.localhost` อยู่แล้ว จึงไม่ต้องแก้ไฟล์ hosts และไม่ต้องใช้สิทธิ์แอดมิน โฟลเดอร์ที่สร้างใหม่ใช้ได้ทันทีโดยไม่ต้องรีสตาร์ต และหน้า localhost:8080 จะแสดงโฟลเดอร์ใหม่ภายในไม่กี่วินาที ปิดฟีเจอร์นี้ได้ที่ Settings → ทั่วไป → โดเมนโปรเจกต์ ถ้าแอปทำงานผิดเมื่ออยู่ที่รากโดเมน เมื่อปิด โปรเจกต์จะเปิดได้ที่ `localhost:8080/<ชื่อโฟลเดอร์>/` อย่างเดียว",
           "Every folder also gets its own domain at `http://<folder>.localhost` — CHAMP serves it on port 80 when that port is free at web-server start, so it opens without typing a port (when port 80 is taken it stays at `:<web port>`, e.g. :8080; Linux without low-port rights keeps the web port). The site sits at the root of its origin instead of under a path. When the folder has `public/index.php` (Laravel, Symfony), CHAMP serves `public/` as the web root. Browsers already resolve `.localhost`, so there is no hosts file to edit and no administrator rights to grant, and a new folder works at once without a restart; the localhost:8080 page lists it within a few seconds. Turn this off in Settings → General → Project domains if an app misbehaves at the root of its own domain; projects then open only at `localhost:8080/<folder>/`."
         ),
@@ -491,8 +498,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: "p",
         text: l(
-          "บริการเสริมเป็นตัวเลือก ไม่ติดตั้งมาให้ตั้งแต่แรก เปิดหน้าต่างบริการเสริมด้วย `Ctrl E` (หรือ บริการเสริม ในแถบทางลัด) หน้าต่างมี 3 แท็บ: บริการ (การ์ดของแต่ละบริการ พร้อมสวิตช์ เริ่มพร้อมสแต็ก และการ์ด เพิ่มบริการ), ค่าตั้งค่าสำหรับโปรเจกต์ และ งานเบื้องหลังของโปรเจกต์ CHAMP จำแท็บล่าสุดไว้ให้ การเปลี่ยนแปลงบันทึกทันทีโดยไม่ต้องกด บันทึก ทุกตัวรับการเชื่อมต่อจากเครื่องนี้ (127.0.0.1) เท่านั้น",
-          "Add-ons are optional and not installed up front. Open the Add-on services window with `Ctrl E` (or Add-ons in the shortcuts rail). It has three tabs: Services (a card per service with a Start with the stack switch, plus an Add service card), Project configuration, and Project background tasks. CHAMP remembers the last tab. Changes are saved at once, without Save. Every add-on accepts connections from this computer (127.0.0.1) only."
+          "บริการเสริมเป็นตัวเลือก ไม่ติดตั้งมาให้ตั้งแต่แรก เปิดหน้าต่างบริการเสริมด้วย `Ctrl E` (หรือ บริการเสริม ในแถบทางลัด) หน้าต่างมี 5 แท็บ: บริการ (การ์ดของแต่ละบริการ พร้อมสวิตช์ เริ่มพร้อมสแต็ก และการ์ด เพิ่มบริการ), ค่าตั้งค่าสำหรับโปรเจกต์, งานเบื้องหลังของโปรเจกต์, โปรเจกต์ใหม่ และ สำรองฐานข้อมูล CHAMP จำแท็บล่าสุดไว้ให้ การเปลี่ยนแปลงบันทึกทันทีโดยไม่ต้องกด บันทึก ทุกตัวรับการเชื่อมต่อจากเครื่องนี้ (127.0.0.1) เท่านั้น",
+          "Add-ons are optional and not installed up front. Open the Add-on services window with `Ctrl E` (or Add-ons in the shortcuts rail). It has five tabs: Services (a card per service with a Start with the stack switch, plus an Add service card), Project configuration, Project background tasks, New project, and Database backups. CHAMP remembers the last tab. Changes are saved at once, without Save. Every add-on accepts connections from this computer (127.0.0.1) only."
         ),
       },
       {
@@ -586,6 +593,27 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         text: l(
           "งานเบื้องหลังของโปรเจกต์: คำสั่ง PHP ที่ทำงานค้าง เช่น `artisan queue:work` หรือ `bin/console messenger:consume` รันด้วย PHP ของ CHAMP ในโฟลเดอร์โปรเจกต์ (คำแรกต้องเป็นไฟล์ในโปรเจกต์) เริ่มพร้อมสแต็กได้และหยุดพร้อมสแต็กเสมอ log อยู่ที่ `logs/worker-<id>.log`",
           "Project background tasks: long-running PHP commands such as `artisan queue:work` or `bin/console messenger:consume`, run with CHAMP's PHP in the project folder (the first word must be a file in the project). They can start with the stack and always stop with it; logs go to `logs/worker-<id>.log`."
+        ),
+      },
+      {
+        kind: "p",
+        text: l(
+          "โปรเจกต์ใหม่ (Quick app): ตั้งชื่อ (ตัวพิมพ์เล็ก ตัวเลข หรือ -) แล้วเลือกแม่แบบ: Blank, Laravel, Symfony, CodeIgniter 4, CakePHP, Slim, WordPress หรือแพ็กเกจ Composer ที่พิมพ์เอง (vendor/package) แม่แบบเฟรมเวิร์กใช้ `composer create-project` ครั้งแรก CHAMP ดาวน์โหลด Composer และตรวจ SHA-256 ให้ หลังจากนั้นพิมพ์ `composer` ในเทอร์มินัลของ CHAMP (`Ctrl T`) ได้ WordPress ดาวน์โหลดรุ่นล่าสุดจาก wordpress.org และตรวจ SHA-1 ที่ WordPress ประกาศไว้ ถ้าติ๊ก สร้างฐานข้อมูล และฐานข้อมูลกำลังทำงาน CHAMP จะสร้างฐานข้อมูลชื่อเดียวกัน (ขีด - เปลี่ยนเป็น _) และใส่ค่าลง `.env` ของ Laravel หรือ `wp-config.php` ของ WordPress ให้ ความคืบหน้าแสดงในหน้าต่างและเก็บที่ `logs/quick-app.log`",
+          "New project (Quick app): type a name (lowercase letters, digits, or -) and pick a template: Blank, Laravel, Symfony, CodeIgniter 4, CakePHP, Slim, WordPress, or any Composer package you type (vendor/package). Framework templates use `composer create-project`; the first one downloads Composer and checks its SHA-256, and after that `composer` works in CHAMP's terminal (`Ctrl T`). WordPress downloads the latest release from wordpress.org and checks the SHA-1 WordPress publishes. With Create a database ticked and the database running, CHAMP creates a database with the same name (- becomes _) and writes it into Laravel's `.env` or WordPress's `wp-config.php`. Progress shows in the window and is kept in `logs/quick-app.log`."
+        ),
+      },
+      {
+        kind: "p",
+        text: l(
+          "สำรองฐานข้อมูล: เลือกฐานข้อมูลหนึ่งหรือ ทุกฐานข้อมูล แล้วกด สำรองตอนนี้ CHAMP ใช้ `mysqldump` / `pg_dump` ที่มากับฐานข้อมูลเขียนไฟล์ `.sql` ลงโฟลเดอร์ `backups` ในโฟลเดอร์ข้อมูลของ CHAMP เปิด สำรองอัตโนมัติ เพื่อสำรองทุกฐานข้อมูลตามรอบชั่วโมงที่ตั้งไว้ขณะฐานข้อมูลทำงาน ไฟล์อัตโนมัติอยู่ใน `backups/auto` และเก็บไว้เฉพาะไฟล์ล่าสุดตามจำนวนที่ตั้ง ไฟล์ที่สำรองเองไม่ถูกลบอัตโนมัติ log อยู่ที่ `logs/database-backup.log`",
+          "Database backups: pick one database or All databases and press Back up now. CHAMP writes a `.sql` file with the `mysqldump` / `pg_dump` that ship with the database into the `backups` folder in CHAMP's data folder. Turn on Automatic backups to dump every database on the hour interval you set while the database runs; those files go to `backups/auto` and only the newest ones (the number you set) are kept. Backups you make yourself are never deleted automatically. The log is `logs/database-backup.log`."
+        ),
+      },
+      {
+        kind: "warning",
+        text: l(
+          "กู้คืน จะเขียนทับฐานข้อมูลปลายทาง (ค่าเริ่มต้นคือฐานข้อมูลเดิมของไฟล์ เปลี่ยนชื่อได้ก่อนยืนยัน) ถ้าฐานข้อมูลนั้นมีอยู่แล้ว CHAMP จะสำรองข้อมูลเดิมไว้ก่อนเสมอ ไฟล์ของ MySQL กู้คืนลง PostgreSQL ไม่ได้ และกลับกัน AI agent สำรองและดูรายการได้ แต่กู้คืนหรือลบไม่ได้",
+          "Restore overwrites the target database (by default the one the file came from; you can change the name before confirming). If that database exists, CHAMP always backs up its current data first. A MySQL file cannot be restored into PostgreSQL, or the other way round. AI agents can make and list backups but never restore or delete one."
         ),
       },
       {
@@ -718,6 +746,13 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           [
             "list_tables / describe_table",
             l("ดูตารางและคอลัมน์ (อ่านอย่างเดียว)", "Tables and columns (read-only)"),
+          ],
+          [
+            "list_backups / backup_database",
+            l(
+              "ดูไฟล์สำรอง และสำรองฐานข้อมูลก่อน migration ที่เสี่ยง (กู้คืนได้เฉพาะคุณใน CHAMP)",
+              "List backups, and back up a database before a risky migration (only you restore, in CHAMP)"
+            ),
           ],
           ["get_addons / read_addon_log", l("สถานะและ log ของบริการเสริม", "Add-on status and logs")],
           [

@@ -3,6 +3,26 @@
 All notable changes to CHAMP. Versions follow [Semantic Versioning](https://semver.org/);
 the format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+
+- **New project (Quick app).** A New project tab in the Add-on services
+  window (`Ctrl+E`) creates a project folder in one step: Blank, Laravel,
+  Symfony, CodeIgniter 4, CakePHP, Slim, WordPress, or any Composer package
+  (`vendor/package`). Composer is downloaded on first use with its SHA-256
+  checked, and `composer` then works in CHAMP's terminal; WordPress is checked
+  against the SHA-1 WordPress.org publishes. Optionally creates a database
+  named after the project and writes it into Laravel's `.env` or WordPress's
+  `wp-config.php`.
+- **Database backups.** A Database backups tab dumps one or every database
+  of the running engine to `.sql` files in `backups/` with the bundled
+  `mysqldump` / `pg_dump`, restores a dump after an inline confirmation (an
+  existing target is backed up first), and can back up every database on a
+  schedule, keeping the newest automatic dumps per database. AI agents get
+  `list_backups` and `backup_database`; restoring and deleting stay with the
+  user.
+
 ## [2.3.0] - 2026-12-02
 
 phpMyAdmin and Adminer open already signed in, installs always fetch the

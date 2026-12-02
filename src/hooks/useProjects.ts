@@ -1,25 +1,37 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ProjectInfo } from "../types/addons";
 
-/** The project folders (`get_project_info`), loaded once; empty on failure. */
-export function useProjects(): ProjectInfo[] {
-  const [projects, setProjects] = useState<ProjectInfo[]>([]);
+export interface ProjectList {
+  projects: ProjectInfo[];
+  loaded: boolean;
+  refresh: () => Promise<void>;
+}
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.resolve()
-      .then(() => invoke<ProjectInfo[]>("get_project_info", { name: null }))
-      .then((list) => {
-        if (!cancelled) setProjects(Array.isArray(list) ? list : []);
-      })
-      .catch(() => {
-        if (!cancelled) setProjects([]);
-      });
-    return () => {
-      cancelled = true;
-    };
+/** The project folders (`get_project_info`); empty on failure. `refresh` rescans. */
+export function useProjectList(): ProjectList {
+  const [projects, setProjects] = useState<ProjectInfo[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const list = await invoke<ProjectInfo[]>("get_project_info", { name: null });
+      setProjects(Array.isArray(list) ? list : []);
+    } catch {
+      setProjects([]);
+    } finally {
+      setLoaded(true);
+    }
   }, []);
 
-  return projects;
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  return { projects, loaded, refresh };
+}
+
+/** The project folders, loaded once; empty on failure. */
+export function useProjects(): ProjectInfo[] {
+  return useProjectList().projects;
 }

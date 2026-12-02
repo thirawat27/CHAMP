@@ -19,6 +19,36 @@ const services = {
   postgresql: { service_type: "postgresql", state: "stopped", port: 5432 },
 };
 
+const backupsFolder = "C:\\Users\\dev\\AppData\\Local\\CHAMP\\backups";
+const backups = {
+  folder: backupsFolder,
+  engine: "mysql",
+  running: true,
+  databases: ["blog", "shop"],
+  last_auto_ms: Date.now() - 3 * 3_600_000,
+  settings: { auto: true, interval_hours: 24, keep: 7 },
+  entries: [
+    {
+      file: "mysql_shop_20261202-091500.sql",
+      path: `${backupsFolder}\\mysql_shop_20261202-091500.sql`,
+      engine: "mysql",
+      database: "shop",
+      size: 2_480_000,
+      modified_ms: Date.now() - 3_600_000,
+      auto: false,
+    },
+    {
+      file: "mysql_blog_20261202-060000.sql",
+      path: `${backupsFolder}\\auto\\mysql_blog_20261202-060000.sql`,
+      engine: "mysql",
+      database: "blog",
+      size: 512_000,
+      modified_ms: Date.now() - 3 * 3_600_000,
+      auto: true,
+    },
+  ],
+};
+
 const paths = {
   base_dir: "C:\\Users\\dev\\AppData\\Local\\CHAMP",
   portable: false,
@@ -115,6 +145,7 @@ const projects = [
     has_vendor: true,
     has_env: true,
     has_env_example: true,
+    url: "http://shop.localhost/",
   },
   {
     name: "blog",
@@ -127,6 +158,7 @@ const projects = [
     has_vendor: false,
     has_env: false,
     has_env_example: false,
+    url: "http://blog.localhost/",
   },
 ];
 
@@ -302,7 +334,14 @@ const responses: Record<string, unknown> = {
   save_custom_addon: addons,
   remove_custom_addon: addons,
   get_mailpit_message_count: 4,
-  get_project_info: projects,
+  // `?many` in the URL: 40 projects, to check that long lists stay contained.
+  get_project_info: new URLSearchParams(window.location.search).has("many")
+    ? Array.from({ length: 40 }, (_, index) => ({
+        ...projects[index % 2],
+        name: `${index % 3 === 0 ? "very-long-client-project-name" : "site"}-${index + 1}`,
+        url: `http://site-${index + 1}.localhost/`,
+      }))
+    : projects,
   get_env_profiles: envProfiles,
   get_workers: workers,
   save_worker: workers,
@@ -319,6 +358,27 @@ const responses: Record<string, unknown> = {
   },
   get_php_extensions: phpExtensions,
   set_php_extension: phpExtensions,
+  get_quick_app_templates: [
+    { id: "blank", name: "Blank", package: null, needs_composer: false },
+    { id: "laravel", name: "Laravel", package: "laravel/laravel", needs_composer: true },
+    { id: "symfony", name: "Symfony", package: "symfony/skeleton", needs_composer: true },
+    { id: "wordpress", name: "WordPress", package: null, needs_composer: false },
+    { id: "composer", name: "Composer package", package: null, needs_composer: true },
+  ],
+  create_quick_app: {
+    project: "my-shop",
+    path: "C:\\Users\\dev\\AppData\\Local\\CHAMP\\projects\\my-shop",
+    url: "http://my-shop.localhost/",
+    database: "my_shop",
+    notes: [
+      ".env points at the new database: run `php artisan migrate` in CHAMP's terminal (Ctrl+T).",
+    ],
+  },
+  get_backups: backups,
+  backup_database: backups.entries.slice(0, 1),
+  restore_backup: { database: "shop", safety_backup: null },
+  delete_backup: null,
+  set_backup_settings: backups.settings,
 };
 
 export function installMockTauri() {

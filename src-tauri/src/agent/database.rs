@@ -105,6 +105,38 @@ fn client_args(engine: ServiceType, port: u16, sql: &str, database: Option<&str>
     args.into_iter().map(str::to_string).collect()
 }
 
+/// A program that ships beside the engine's server binary: the SQL client
+/// (`mysql` / `psql`) when `name` is `None`, or a named tool such as
+/// `mysqldump` / `pg_dump`.
+pub(crate) fn client_binary(
+    engine: ServiceType,
+    name: Option<&str>,
+) -> Result<std::path::PathBuf, String> {
+    let binaries = locate_runtime_binaries()?;
+    let client = if engine == ServiceType::PostgreSQL {
+        crate::runtime::locator::sibling_binary(&binaries.postgresql, name.unwrap_or("psql"))
+    } else {
+        crate::runtime::locator::sibling_binary(&binaries.mysql, name.unwrap_or("mysql"))
+    };
+    if client.exists() {
+        Ok(client)
+    } else {
+        Err(format!(
+            "{} was not found at {}. Reinstall the database in CHAMP Settings.",
+            client
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| engine.display_name().to_string()),
+            client.display()
+        ))
+    }
+}
+
+/// One fixed statement built by CHAMP (never user SQL), for the backup module.
+pub(crate) fn execute(engine: ServiceType, port: u16, sql: &str) -> Result<String, String> {
+    run_sql(engine, port, sql)
+}
+
 fn run_sql(engine: ServiceType, port: u16, sql: &str) -> Result<String, String> {
     run_sql_in(engine, port, sql, None)
 }
@@ -115,20 +147,7 @@ fn run_sql_in(
     sql: &str,
     database: Option<&str>,
 ) -> Result<String, String> {
-    let binaries = locate_runtime_binaries()?;
-    let client = if engine == ServiceType::PostgreSQL {
-        crate::runtime::locator::sibling_binary(&binaries.postgresql, "psql")
-    } else {
-        crate::runtime::locator::sibling_binary(&binaries.mysql, "mysql")
-    };
-    if !client.exists() {
-        return Err(format!(
-            "The {} client was not found at {}. Reinstall the database in CHAMP Settings.",
-            engine.display_name(),
-            client.display()
-        ));
-    }
-
+    let client = client_binary(engine, None)?;
     let mut command = Command::new(&client);
     command
         .args(client_args(engine, port, sql, database))
@@ -167,7 +186,7 @@ pub(crate) fn parse_database_list(engine: ServiceType, output: &str) -> Vec<Stri
 }
 
 /// Port of a running database, or an error that tells the agent what to do.
-pub(super) fn running_port(statuses: &ServiceMap, engine: ServiceType) -> Result<u16, String> {
+pub(crate) fn running_port(statuses: &ServiceMap, engine: ServiceType) -> Result<u16, String> {
     let info = statuses
         .get(&engine)
         .ok_or_else(|| format!("{} is not installed in CHAMP.", engine.display_name()))?;
@@ -182,7 +201,8 @@ pub(super) fn running_port(statuses: &ServiceMap, engine: ServiceType) -> Result
     }
 }
 
-fn list(engine: ServiceType, port: u16) -> Result<Vec<String>, String> {
+/// User databases of a running engine (system ones removed), sorted.
+pub(crate) fn list(engine: ServiceType, port: u16) -> Result<Vec<String>, String> {
     let sql = if engine == ServiceType::PostgreSQL {
         "SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY datname"
     } else {
@@ -199,7 +219,7 @@ pub(super) fn list_databases(engine: ServiceType, port: u16) -> Result<Value, St
     }))
 }
 
-pub(super) fn create_database(engine: ServiceType, port: u16, name: &str) -> Result<Value, String> {
+pub(crate) fn create_database(engine: ServiceType, port: u16, name: &str) -> Result<Value, String> {
     validate_database_name(name)?;
     // MySQL on Windows and macOS stores database names lower-cased
     // (lower_case_table_names 1/2), so `MyApp` already exists as `myapp`

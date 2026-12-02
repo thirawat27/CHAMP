@@ -2,6 +2,7 @@ import {
   Boxes,
   Cog,
   Database,
+  DatabaseBackup,
   Download,
   ExternalLink,
   FileCode2,
@@ -13,6 +14,7 @@ import {
   Plus,
   Puzzle,
   Radio,
+  Rocket,
   ScrollText,
   Search,
   Square,
@@ -26,7 +28,9 @@ import { useTranslation } from "../stores/preferencesStore";
 import { AddonStatus, BuiltinAddonKind, orderAddons, parseAddonPort } from "../types/addons";
 import { ServiceState } from "../types/services";
 import { AudioManager } from "../utils/audioManager";
+import { BackupsPanel } from "./addons/BackupsPanel";
 import { CustomAddonForm } from "./addons/CustomAddonForm";
+import { QuickAppPanel } from "./addons/QuickAppPanel";
 import { EnvProfilesPanel } from "./addons/EnvProfilesPanel";
 import { WorkersPanel } from "./addons/WorkersPanel";
 import { SoundButton } from "./SoundButton";
@@ -39,13 +43,14 @@ const ADDON_ICONS: Record<BuiltinAddonKind, ReactNode> = {
   rustfs: <HardDrive size={17} />,
 };
 
-type AddonsTab = "services" | "config" | "tasks";
+export type AddonsTab = "services" | "config" | "tasks" | "new" | "backups";
+const TABS: AddonsTab[] = ["services", "config", "tasks", "new", "backups"];
 const TAB_STORAGE_KEY = "champ.addons.tab";
 
 function loadTab(): AddonsTab {
   try {
     const saved = window.localStorage.getItem(TAB_STORAGE_KEY);
-    if (saved === "services" || saved === "config" || saved === "tasks") return saved;
+    if (TABS.includes(saved as AddonsTab)) return saved as AddonsTab;
   } catch {
     // Storage can be unavailable; the first tab is fine.
   }
@@ -66,6 +71,10 @@ interface AddonsModalProps {
   onClose: () => void;
   openExternal: (url: string) => void;
   openFolder: (path?: string) => void;
+  /** Open on this tab instead of the remembered one (dashboard shortcuts). */
+  initialTab?: AddonsTab;
+  /** Preselected project for the configuration tab. */
+  initialProject?: string;
 }
 
 /**
@@ -79,10 +88,12 @@ export function AddonsModal({
   onClose,
   openExternal,
   openFolder,
+  initialTab,
+  initialProject,
 }: AddonsModalProps) {
   const { t } = useTranslation();
   const { addons, loaded, error, clearError, busyKind, saveCustom } = controller;
-  const [tab, setTab] = useState<AddonsTab>(loadTab);
+  const [tab, setTab] = useState<AddonsTab>(() => initialTab ?? loadTab());
   const [addingCustom, setAddingCustom] = useState(false);
 
   const close = () => {
@@ -107,6 +118,8 @@ export function AddonsModal({
     { id: "services", label: t.addonsTabServices, icon: <Boxes size={14} />, badge: enabledCount },
     { id: "config", label: t.addonEnvTitle, icon: <FileCode2 size={14} /> },
     { id: "tasks", label: t.workersTitle, icon: <Cog size={14} /> },
+    { id: "new", label: t.quickAppTab, icon: <Rocket size={14} /> },
+    { id: "backups", label: t.backupsTab, icon: <DatabaseBackup size={14} /> },
   ];
 
   return (
@@ -152,6 +165,7 @@ export function AddonsModal({
                 aria-selected={tab === item.id}
                 className={`addons-tab ${tab === item.id ? "selected" : ""}`}
                 onClick={() => pickTab(item.id)}
+                title={item.label}
                 data-testid={`addons-tab-${item.id}`}
               >
                 {item.icon}
@@ -210,12 +224,22 @@ export function AddonsModal({
 
           {tab === "config" && (
             <div role="tabpanel">
-              <EnvProfilesPanel refreshKey={refreshKey} />
+              <EnvProfilesPanel refreshKey={refreshKey} initialProject={initialProject} />
             </div>
           )}
           {tab === "tasks" && (
             <div role="tabpanel">
               <WorkersPanel />
+            </div>
+          )}
+          {tab === "new" && (
+            <div role="tabpanel">
+              <QuickAppPanel openExternal={openExternal} openFolder={openFolder} />
+            </div>
+          )}
+          {tab === "backups" && (
+            <div role="tabpanel">
+              <BackupsPanel openFolder={openFolder} />
             </div>
           )}
         </div>
