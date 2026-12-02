@@ -444,78 +444,7 @@ pub(super) fn write_adminer_wrapper(
         .replace("{{USERNAME}}", username);
 
     fs::write(target.join("index.php"), wrapper)
-        .map_err(|e| format!("Failed to write Adminer login wrapper: {}", e))?;
-    write_adminer_theme(target)
-}
-
-/// Adminer links `adminer.css` from its own folder after its built-in styles,
-/// so this file restyles Adminer (royal purple and gold, light and dark)
-/// without touching Adminer itself. Its fonts are CHAMP's own, served from
-/// `fonts/` beside it, so the theme works offline. Rewritten on every start,
-/// like the wrapper.
-pub(super) const ADMINER_THEME_FILE: &str = "adminer.css";
-const ADMINER_THEME_CSS: &str = include_str!("adminer-theme/adminer.css");
-
-/// Font files the theme's `@font-face` rules load, with their SIL OFL 1.1
-/// licenses, which must travel with the fonts.
-const ADMINER_THEME_FONTS: &[(&str, &[u8])] = &[
-    (
-        "ibm-plex-sans-thai-thai-400-normal.woff2",
-        include_bytes!("adminer-theme/fonts/ibm-plex-sans-thai-thai-400-normal.woff2"),
-    ),
-    (
-        "ibm-plex-sans-thai-latin-400-normal.woff2",
-        include_bytes!("adminer-theme/fonts/ibm-plex-sans-thai-latin-400-normal.woff2"),
-    ),
-    (
-        "ibm-plex-sans-thai-thai-600-normal.woff2",
-        include_bytes!("adminer-theme/fonts/ibm-plex-sans-thai-thai-600-normal.woff2"),
-    ),
-    (
-        "ibm-plex-sans-thai-latin-600-normal.woff2",
-        include_bytes!("adminer-theme/fonts/ibm-plex-sans-thai-latin-600-normal.woff2"),
-    ),
-    (
-        "bai-jamjuree-thai-600-normal.woff2",
-        include_bytes!("adminer-theme/fonts/bai-jamjuree-thai-600-normal.woff2"),
-    ),
-    (
-        "bai-jamjuree-latin-600-normal.woff2",
-        include_bytes!("adminer-theme/fonts/bai-jamjuree-latin-600-normal.woff2"),
-    ),
-    (
-        "ibm-plex-mono-latin-400-normal.woff2",
-        include_bytes!("adminer-theme/fonts/ibm-plex-mono-latin-400-normal.woff2"),
-    ),
-    (
-        "ibm-plex-mono-latin-500-normal.woff2",
-        include_bytes!("adminer-theme/fonts/ibm-plex-mono-latin-500-normal.woff2"),
-    ),
-    (
-        "OFL-IBM-Plex-Sans-Thai.txt",
-        include_bytes!("adminer-theme/fonts/OFL-IBM-Plex-Sans-Thai.txt"),
-    ),
-    (
-        "OFL-IBM-Plex-Mono.txt",
-        include_bytes!("adminer-theme/fonts/OFL-IBM-Plex-Mono.txt"),
-    ),
-    (
-        "OFL-Bai-Jamjuree.txt",
-        include_bytes!("adminer-theme/fonts/OFL-Bai-Jamjuree.txt"),
-    ),
-];
-
-fn write_adminer_theme(target: &Path) -> Result<(), String> {
-    fs::write(target.join(ADMINER_THEME_FILE), ADMINER_THEME_CSS)
-        .map_err(|e| format!("Failed to write Adminer theme: {}", e))?;
-    let fonts = target.join("fonts");
-    fs::create_dir_all(&fonts)
-        .map_err(|e| format!("Failed to create Adminer theme fonts folder: {}", e))?;
-    for (name, bytes) in ADMINER_THEME_FONTS {
-        fs::write(fonts.join(name), bytes)
-            .map_err(|e| format!("Failed to write Adminer theme font {}: {}", name, e))?;
-    }
-    Ok(())
+        .map_err(|e| format!("Failed to write Adminer login wrapper: {}", e))
 }
 
 const ADMINER_WRAPPER_TEMPLATE: &str = r#"<?php
@@ -810,41 +739,6 @@ echo 'NOPASS=', !empty($server['AllowNoPassword']) ? 'yes' : 'no', "\n";
         };
         let out = run(&php, STUB_ADMINER_WITHOUT_HELPERS, LOCAL_THROUGH_CADDY);
         assert!(out.contains("LOGIN=accepted"), "{out}");
-    }
-
-    #[test]
-    fn adminer_gets_the_champ_theme_next_to_it() {
-        let dir = tempfile::tempdir().unwrap();
-        write_adminer_wrapper(dir.path(), false, 3306).unwrap();
-        let css = std::fs::read_to_string(dir.path().join(super::ADMINER_THEME_FILE)).unwrap();
-        assert_eq!(css, super::ADMINER_THEME_CSS);
-        // Adminer offers dark mode for a custom stylesheet only when it has a
-        // dark media query.
-        assert!(css.contains("prefers-color-scheme: dark"));
-    }
-
-    #[test]
-    fn every_theme_font_the_css_loads_is_installed() {
-        let dir = tempfile::tempdir().unwrap();
-        write_adminer_wrapper(dir.path(), false, 3306).unwrap();
-        let css = super::ADMINER_THEME_CSS;
-        let mut loaded = 0;
-        for part in css.split("url(\"fonts/").skip(1) {
-            let name = &part[..part.find('"').unwrap()];
-            assert!(
-                dir.path().join("fonts").join(name).is_file(),
-                "adminer.css loads fonts/{name}, which is not installed"
-            );
-            loaded += 1;
-        }
-        assert_eq!(loaded, 8, "expected the eight @font-face files");
-        for license in [
-            "OFL-IBM-Plex-Sans-Thai.txt",
-            "OFL-IBM-Plex-Mono.txt",
-            "OFL-Bai-Jamjuree.txt",
-        ] {
-            assert!(dir.path().join("fonts").join(license).is_file());
-        }
     }
 
     #[test]

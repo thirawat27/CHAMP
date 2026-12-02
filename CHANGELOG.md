@@ -5,31 +5,12 @@ the format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [2.3.0] - 2026-12-02
 
-phpMyAdmin and Adminer open already signed in, Adminer gets a royal purple theme,
-installs always fetch the newest upstream release on LTS or mature lines, and
-a broad reliability and security pass across the stack.
+phpMyAdmin and Adminer open already signed in, installs always fetch the
+newest upstream release on LTS or mature lines, and a broad reliability and
+security pass across the stack.
 
 ### Added
 
-- **A new look for Adminer: CHAMP Royal** (designed by Thirawat
-  Sinlapasomsak). The side panel opens with a violet header card with large
-  rounded bottom corners, floating on a soft violet shadow, holding a white
-  pill to pick the database and glassy SQL command,
-  Import, Export, and Create table buttons; below it the table list shows a
-  "Select" pill on hover and a gold bar on the open table. Corners are
-  rounded throughout. A page's views and actions (Select data, Show
-  structure, Alter table, New item, Database schema, Privileges ...) are
-  rounded buttons, each with its own icon. The main action has the violet
-  gradient, Delete/Drop/Truncate are red, data tables are compact like a
-  spreadsheet so more rows fit, with a sticky header and monospace values,
-  NULL is greyed out,
-  collapsed sections (Select, Search, Sort) show as "+" toggles, a green dot
-  shows who is signed in, and the login page is a centered card. Light and
-  dark mode follow the system, and CHAMP's own fonts (IBM Plex Sans Thai,
-  Bai Jamjuree, IBM Plex Mono) ship with it, so it works offline. It is a
-  plain stylesheet Adminer loads by itself (`adminer.css`), so Adminer
-  updates keep working; anything a new Adminer renames falls back to
-  Adminer's own look.
 - **phpMyAdmin signs in on its own.** On this computer phpMyAdmin opens
   straight to the databases as `root`, with no login form. Requests from
   anywhere else (HTTPS Preview, another machine, a proxy) still get the
