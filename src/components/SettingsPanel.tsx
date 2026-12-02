@@ -14,7 +14,7 @@ import {
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { SETTINGS_CLOSE_DELAY_MS } from "../constants";
 import { useEscape } from "../hooks/useEscape";
-import { useTranslation } from "../stores/preferencesStore";
+import { getTranslations, useTranslation } from "../stores/preferencesStore";
 import {
   AppSettings,
   DEFAULT_PORTS,
@@ -77,6 +77,8 @@ interface SettingsPanelProps {
   onOpenAddons?: () => void;
   /** Open on this category (for example Ports from Log Doctor). */
   initialSection?: SettingsSectionId;
+  /** Told when a save starts and ends, so outside shortcuts do not close the panel mid-save. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 export function SettingsPanel({
@@ -86,6 +88,7 @@ export function SettingsPanel({
   openExternal,
   onOpenAddons,
   initialSection,
+  onBusyChange,
 }: SettingsPanelProps) {
   const { t } = useTranslation();
   const [section, setSection] = useState<SettingsSectionId>(
@@ -144,9 +147,26 @@ export function SettingsPanel({
 
   useEscape(requestClose);
 
-  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+  // Set false on unmount: a save that finishes after the panel closed must
+  // not schedule a close for a panel opened again meanwhile.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.clearTimeout(closeTimer.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    onBusyChange?.(saving);
+  }, [saving, onBusyChange]);
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
   const loadSettings = useCallback(async () => {
+    // Read at call time: depending on `t` reloaded the form (dropping unsaved
+    // edits) whenever the language changed.
+    const text = getTranslations();
     try {
       const [loaded, availablePackages, installedPhp, platformKey] = await Promise.all([
         invoke<AppSettings>("get_settings"),
@@ -172,15 +192,15 @@ export function SettingsPanel({
       invoke<PackagesConfig>("refresh_runtime_catalog")
         .then((freshPackages) => setPackages(freshPackages))
         .catch((refreshError) => {
-          console.warn(t.runtimeCatalogUpdateFailed, refreshError);
+          console.warn(text.runtimeCatalogUpdateFailed, refreshError);
         });
     } catch (e) {
       setLoadFailed(true);
-      setError(`${t.failedToLoadSettings}: ${e}`);
+      setError(`${text.failedToLoadSettings}: ${e}`);
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     loadSettings();
@@ -239,7 +259,9 @@ export function SettingsPanel({
       await invoke("save_settings", { settings: toSave });
       setMessage(t.settingsSaved);
       onSettingsChanged?.();
-      closeTimer.current = window.setTimeout(onClose, SETTINGS_CLOSE_DELAY_MS);
+      if (mounted.current) {
+        closeTimer.current = window.setTimeout(onClose, SETTINGS_CLOSE_DELAY_MS);
+      }
     } catch (e) {
       setError(`${t.failedToSaveSettings}: ${e}`);
     } finally {

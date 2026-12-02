@@ -164,7 +164,8 @@ const envProfiles = {
   ],
 };
 
-const phpExtensionsDir = "C:\\Users\\dev\\AppData\\Local\\CHAMP\\runtime\\php_versions\\php-8.5\\ext";
+const phpExtensionsDir =
+  "C:\\Users\\dev\\AppData\\Local\\CHAMP\\runtime\\php_versions\\php-8.5\\ext";
 const phpExtensions = {
   php: "php-8.5",
   ext_dir: phpExtensionsDir,
@@ -215,7 +216,7 @@ const responses: Record<string, unknown> = {
     php: "8.4.14",
     mysql: "8.4.7",
     phpmyadmin: "5.2.3",
-    ngrok: "v3-stable",
+    ngrok: "3.39.13",
   },
   get_settings: {
     web_port: 8080,
@@ -340,10 +341,7 @@ export function installMockTauri() {
                 "Open Settings and change the port.",
                 "Or stop the other program with `netstat -ano`.",
               ],
-              th: [
-                "เปิด Settings แล้วเปลี่ยนพอร์ต",
-                "หรือปิดโปรแกรมที่ใช้พอร์ตด้วย `netstat -ano`",
-              ],
+              th: ["เปิด Settings แล้วเปลี่ยนพอร์ต", "หรือปิดโปรแกรมที่ใช้พอร์ตด้วย `netstat -ano`"],
             },
             confidence: 0.93,
             evidence: "Can't start server: Bind on TCP/IP port: Address already in use",

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Cog, LoaderCircle, Play, Plus, Save, Square, Trash2, X } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useProjects } from "../../hooks/useProjects";
 import { useStatusPolling } from "../../hooks/useStatusPolling";
 import { useTranslation } from "../../stores/preferencesStore";
 import {
@@ -39,7 +40,7 @@ const plain = (worker: WorkerStatus): ProjectWorker => ({
 export function WorkersPanel() {
   const { t } = useTranslation();
   const [workers, setWorkers] = useState<WorkerStatus[]>([]);
-  const [projects, setProjects] = useState<ProjectInfo[]>([]);
+  const projects = useProjects();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -55,10 +56,6 @@ export function WorkersPanel() {
 
   useEffect(() => {
     void refresh();
-    Promise.resolve()
-      .then(() => invoke<ProjectInfo[]>("get_project_info", { name: null }))
-      .then((list) => setProjects(Array.isArray(list) ? list : []))
-      .catch(() => setProjects([]));
   }, [refresh]);
 
   const active = workers.some((worker) => worker.state !== ServiceState.Stopped);

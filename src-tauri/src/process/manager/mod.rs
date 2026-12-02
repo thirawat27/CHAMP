@@ -66,6 +66,55 @@ pub(super) fn set_domain_port80(on: bool) {
     DOMAIN_PORT80.store(on, Ordering::Relaxed);
 }
 
+/// PHP is not running as far as this manager knows, so a copy of CHAMP's own
+/// PHP-FPM / php-cgi binary holding the port is left from a crash or an
+/// unclean quit. Stop it, as Caddy does, instead of moving PHP to a fallback
+/// port while the orphan keeps serving the old one. (Workers run the PHP CLI,
+/// a different binary, so they are never matched.)
+fn reclaim_port_from_stale_php(paths: &RuntimePaths, port: u16) {
+    if ports::port_can_bind(port) {
+        return;
+    }
+    if stop_runtime_processes_by_executable(&paths.php_cgi, "PHP") > 0 {
+        let _ = wait_for_port_release(port, crate::constants::process_stop_wait_timeout());
+    }
+}
+
+/// What the running Caddyfile was generated from (`site_rules_fingerprint`)
+/// and when that was last compared with the projects folder.
+struct SiteRulesSnapshot {
+    fingerprint: u64,
+    checked_at: Instant,
+}
+
+static SITE_RULES: std::sync::Mutex<Option<SiteRulesSnapshot>> = std::sync::Mutex::new(None);
+
+pub(super) fn record_site_rules(projects_dir: &Path) {
+    let snapshot = SiteRulesSnapshot {
+        fingerprint: htaccess::site_rules_fingerprint(projects_dir),
+        checked_at: Instant::now(),
+    };
+    *SITE_RULES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(snapshot);
+}
+
+/// True when the projects folder no longer matches the running Caddyfile.
+/// Rate-limited to one scan per `SITE_RULES_RECHECK_INTERVAL`.
+fn site_rules_changed(projects_dir: &Path) -> bool {
+    let mut guard = SITE_RULES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(snapshot) = guard.as_mut() else {
+        return false;
+    };
+    if snapshot.checked_at.elapsed() < crate::constants::SITE_RULES_RECHECK_INTERVAL {
+        return false;
+    }
+    snapshot.checked_at = Instant::now();
+    htaccess::site_rules_fingerprint(projects_dir) != snapshot.fingerprint
+}
+
 /// The engine chosen for the database role, independent of the web manager.
 fn active_database_service(selection: &crate::runtime::packages::PackageSelection) -> ServiceType {
     if selection.is_postgresql() {
@@ -258,7 +307,11 @@ impl ProcessManager {
             ServiceType::PostgreSQL if postgresql_port_held_by_champ(paths, configured_port) => {
                 Ok(configured_port)
             }
-            ServiceType::PhpFpm | ServiceType::MySQL | ServiceType::PostgreSQL => {
+            ServiceType::PhpFpm => {
+                reclaim_port_from_stale_php(paths, configured_port);
+                select_available_port(service, configured_port, &reserved_ports)
+            }
+            ServiceType::MySQL | ServiceType::PostgreSQL => {
                 select_available_port(service, configured_port, &reserved_ports)
             }
         }
@@ -389,7 +442,12 @@ impl ProcessManager {
             }
         }
         if let Some(pid) = service_process.external_pid {
-            if stop_adopted_process(pid, graceful, grace) {
+            // An adopted process is known by PID only. If it died while CHAMP
+            // sat in the tray, the PID may now be an unrelated program, and
+            // the kill below takes its whole tree: confirm it is still ours.
+            if !adopted_pid_is_ours(service, paths.as_ref(), pid)
+                || stop_adopted_process(pid, graceful, grace)
+            {
                 service_process.external_pid = None;
             } else {
                 survivor = Some(pid);
@@ -533,10 +591,10 @@ impl ProcessManager {
         );
         let log_path = logs_dir.join("port-fallback.log");
         append_log_line(&log_path, &message);
+        // Not stored as the service's error: a successful start clears it at
+        // once. The dashboard reports the move itself, by comparing each
+        // running port with the configured one (useServices).
         self.set_runtime_port(service, selected_port);
-        if let Some(service_process) = self.services.get_mut(&service) {
-            service_process.error_message = Some(message);
-        }
     }
 
     /// Get the status of a service
@@ -583,6 +641,29 @@ impl ProcessManager {
             self.settings.project_domains,
         ) {
             eprintln!("Could not refresh the welcome page: {error}");
+        }
+    }
+
+    /// Restart Caddy when a project's `.htaccess` (or its `public/` web root)
+    /// changed since Caddy started. Those rules are written into the
+    /// Caddyfile, so without this a new folder's "Deny from all" would not
+    /// protect it, and a new front controller would 404, until a manual
+    /// restart. Called from the status poll; the scan itself is rate-limited.
+    pub fn reload_web_server_if_rules_changed(&mut self) {
+        if !self.status(ServiceType::Caddy).is_running() {
+            return;
+        }
+        let Some(projects_dir) = self
+            .runtime_paths
+            .as_ref()
+            .map(|paths| paths.projects_dir.clone())
+        else {
+            return;
+        };
+        if site_rules_changed(&projects_dir) {
+            if let Err(error) = self.restart(ServiceType::Caddy) {
+                eprintln!("Could not reload the web server after an .htaccess change: {error}");
+            }
         }
     }
 
@@ -721,6 +802,24 @@ fn wait_until_ready(service_process: &mut ServiceProcess, timeout: Duration) -> 
         }
         thread::sleep(ready_poll_interval());
     }
+}
+
+/// Whether `pid` still runs this service's CHAMP binary. When that cannot be
+/// checked (no paths, or the process list failed), it is assumed to be, as
+/// before, so a real database is never left running.
+fn adopted_pid_is_ours(service: ServiceType, paths: Option<&RuntimePaths>, pid: u32) -> bool {
+    let Some(paths) = paths else {
+        return true;
+    };
+    let executable = match service {
+        ServiceType::MySQL => &paths.mysql,
+        ServiceType::PostgreSQL => &paths.postgresql,
+        ServiceType::Caddy => &paths.caddy,
+        ServiceType::PhpFpm => &paths.php_cgi,
+    };
+    platform::find_process_ids_by_executable(executable)
+        .map(|pids| pids.contains(&pid))
+        .unwrap_or(true)
 }
 
 fn adopt_existing_process(service_process: &mut ServiceProcess, pid: u32, log_path: PathBuf) {

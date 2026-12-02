@@ -18,6 +18,10 @@ pub const LOG_FILE_RETRY_DELAY_MS: u64 = 100;
 /// Maximum number of lines to read from log tail for error messages
 pub const MAX_LOG_TAIL_LINES: usize = 40;
 
+/// How often the status poll re-scans the projects folder for `.htaccess`
+/// changes (a bounded walk; the poll itself runs every few seconds).
+pub const SITE_RULES_RECHECK_INTERVAL: Duration = Duration::from_secs(10);
+
 // ============================================================================
 // Process Management
 // ============================================================================

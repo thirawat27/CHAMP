@@ -3,6 +3,7 @@
 use crate::process::manager::ProcessManager;
 use crate::process::runner::run_with_manager;
 use crate::process::{ServiceMap, ServiceState, ServiceType};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::AppHandle;
 
 /// Run a service command, then refresh health and return all statuses.
@@ -77,6 +78,7 @@ pub async fn get_all_statuses(app: AppHandle) -> Result<ServiceMap, String> {
     run_with_manager(&app, |m| {
         m.update_health();
         m.refresh_welcome_page();
+        m.reload_web_server_if_rules_changed();
         m.get_all_statuses()
     })
     .await
@@ -152,8 +154,36 @@ pub(crate) async fn stop_tunnel_and_services(
 /// without leaving orphaned Caddy/PHP/database processes behind.
 #[tauri::command]
 pub async fn prepare_for_update(app: AppHandle) -> Result<(), String> {
+    // Remembered so a failed install can put the stack back as it was.
+    let stack_was_running = run_with_manager(&app, |manager| {
+        manager.update_health();
+        manager
+            .get_all_statuses()
+            .values()
+            .any(|info| info.state == ServiceState::Running)
+    })
+    .await
+    .unwrap_or(false);
+    STACK_RUNNING_BEFORE_UPDATE.store(stack_was_running, Ordering::SeqCst);
     crate::agent::stop();
     stop_tunnel_and_services(&app).await?
+}
+
+static STACK_RUNNING_BEFORE_UPDATE: AtomicBool = AtomicBool::new(false);
+
+/// Undo `prepare_for_update` after the update could not be installed: the
+/// agent connector comes back per its settings, and a stack that was running
+/// starts again (with its enabled add-ons). Before, a failed install left
+/// everything stopped with only an error toast.
+#[tauri::command]
+pub async fn resume_after_failed_update(app: AppHandle) -> Result<(), String> {
+    crate::agent::apply(&app).await;
+    if !STACK_RUNNING_BEFORE_UPDATE.swap(false, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let started = run_with_manager(&app, |manager| manager.start_all()).await?;
+    crate::addons::start_enabled(&app).await;
+    started
 }
 
 #[tauri::command]

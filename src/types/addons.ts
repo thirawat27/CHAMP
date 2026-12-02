@@ -6,7 +6,7 @@ export type BuiltinAddonKind = "redis" | "mailpit" | "meilisearch" | "centrifugo
 /** A built-in key or a custom add-on's id. */
 export type AddonKind = string;
 
-export const ADDON_KINDS: readonly BuiltinAddonKind[] = [
+const ADDON_KINDS: readonly BuiltinAddonKind[] = [
   "redis",
   "mailpit",
   "meilisearch",

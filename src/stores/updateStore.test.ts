@@ -54,6 +54,22 @@ describe("update install", () => {
 
     expect(order).toEqual(["download", "prepare_for_update", "install", "relaunch"]);
   });
+
+  it("restarts what it stopped when the install itself fails", async () => {
+    const order: string[] = [];
+    const update = makeUpdate(async () => {});
+    vi.mocked(update.install).mockRejectedValue(new Error("installer failed"));
+    vi.mocked(invoke).mockImplementation(async (command: string) => {
+      order.push(command);
+    });
+    useUpdateStore.setState({ update });
+
+    await useUpdateStore.getState().install();
+
+    expect(order).toEqual(["prepare_for_update", "resume_after_failed_update"]);
+    expect(relaunch).not.toHaveBeenCalled();
+    expect(useUpdateStore.getState().phase).toBe("error");
+  });
 });
 
 describe("update check", () => {

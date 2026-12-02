@@ -93,8 +93,11 @@ export function useServices({ settings, notify }: UseServicesOptions): ServicesC
     [settings]
   );
 
-  const refreshStatuses = useCallback(async () => {
-    if (statusRefreshInFlight.current) return;
+  // `force` skips the in-flight guard. After a failed command the generation
+  // was just bumped, so a poll already in flight would be discarded and the
+  // cards would stay "Starting…" until the next tick.
+  const loadStatuses = useCallback(async (force: boolean) => {
+    if (statusRefreshInFlight.current && !force) return;
     statusRefreshInFlight.current = true;
     const generation = statusGeneration.current;
     try {
@@ -108,6 +111,7 @@ export function useServices({ settings, notify }: UseServicesOptions): ServicesC
       statusRefreshInFlight.current = false;
     }
   }, []);
+  const refreshStatuses = useCallback(() => loadStatuses(false), [loadStatuses]);
 
   const markStackTransition = useCallback(
     (command: StackCommand) => {
@@ -202,14 +206,14 @@ export function useServices({ settings, notify }: UseServicesOptions): ServicesC
           message: String(error),
         });
         statusGeneration.current += 1;
-        await refreshStatuses();
+        await loadStatuses(true);
         return false;
       } finally {
         commandRunning.current = false;
         setBusy(null);
       }
     },
-    [fallbackPortMessage, markStackTransition, notify, refreshStatuses]
+    [fallbackPortMessage, markStackTransition, notify, loadStatuses]
   );
 
   const runServiceCommand = useCallback(
@@ -247,13 +251,13 @@ export function useServices({ settings, notify }: UseServicesOptions): ServicesC
           message: String(error),
         });
         statusGeneration.current += 1;
-        await refreshStatuses();
+        await loadStatuses(true);
       } finally {
         commandRunning.current = false;
         setBusy(null);
       }
     },
-    [fallbackPortMessage, markServiceTransition, notify, refreshStatuses]
+    [fallbackPortMessage, markServiceTransition, notify, loadStatuses]
   );
 
   return {

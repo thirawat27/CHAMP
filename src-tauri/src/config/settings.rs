@@ -26,6 +26,9 @@ pub struct Ports {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+// A field missing from an older or hand-edited file takes its default instead
+// of failing the whole parse (which used to reset every setting).
+#[serde(default)]
 pub struct AppSettings {
     pub web_port: u16,
     pub php_port: u16,
@@ -290,31 +293,37 @@ impl AppSettings {
 
     /// Load settings from file, or return defaults if file doesn't exist
     pub fn load() -> Self {
-        let path = match Self::settings_path() {
-            Some(p) => p,
-            None => return Self::default(),
-        };
+        Self::try_load().unwrap_or_else(|e| {
+            eprintln!("{e}, using defaults");
+            Self::default()
+        })
+    }
 
+    /// Like [`load`](Self::load), but a file that exists and cannot be read is
+    /// an error. Writers use this so a transient read failure (the file locked
+    /// by another process) never turns into "save defaults over everything".
+    /// A file that reads but does not parse is backed up to `.json.corrupt`
+    /// and replaced by defaults, as before.
+    fn try_load() -> Result<Self, String> {
+        let Some(path) = Self::settings_path() else {
+            return Ok(Self::default());
+        };
         if !path.exists() {
-            return Self::default();
+            return Ok(Self::default());
         }
 
-        match fs::read_to_string(&path) {
-            Ok(content) => match serde_json::from_str::<Self>(&content) {
-                Ok(mut settings) => {
-                    settings.package_selection = settings.package_selection.normalized();
-                    settings
-                }
-                Err(e) => {
-                    eprintln!("Failed to parse settings file: {}, using defaults", e);
-                    // The next save replaces this file, so keep what was in it.
-                    let _ = fs::copy(&path, path.with_extension("json.corrupt"));
-                    Self::default()
-                }
-            },
+        let content =
+            fs::read_to_string(&path).map_err(|e| format!("Failed to read settings file: {e}"))?;
+        match serde_json::from_str::<Self>(&content) {
+            Ok(mut settings) => {
+                settings.package_selection = settings.package_selection.normalized();
+                Ok(settings)
+            }
             Err(e) => {
-                eprintln!("Failed to read settings file: {}, using defaults", e);
-                Self::default()
+                eprintln!("Failed to parse settings file: {}, using defaults", e);
+                // The next save replaces this file, so keep what was in it.
+                let _ = fs::copy(&path, path.with_extension("json.corrupt"));
+                Ok(Self::default())
             }
         }
     }
@@ -345,45 +354,76 @@ impl AppSettings {
     /// reverts anything another command saved in between, such as a language
     /// change made during a long runtime download.
     pub fn update(change: impl FnOnce(&mut Self)) -> Result<Self, String> {
+        Self::locked_update(change, false)
+    }
+
+    /// [`update`](Self::update), but the changed settings must pass
+    /// [`validate`](Self::validate) before anything is written. Use it when the
+    /// change comes from outside the backend (an IPC payload), so the merged
+    /// result is checked, not only the caller's own snapshot.
+    pub fn update_validated(change: impl FnOnce(&mut Self)) -> Result<Self, String> {
+        Self::locked_update(change, true)
+    }
+
+    fn locked_update(change: impl FnOnce(&mut Self), validate: bool) -> Result<Self, String> {
         let _guard = SETTINGS_WRITE_LOCK
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let mut settings = Self::load();
+        let mut settings = Self::try_load()?;
         change(&mut settings);
+        if validate {
+            // Errors only: the "port in use" probes block and are advisory.
+            settings.check()?;
+        }
         settings.save()?;
         Ok(settings)
     }
 
-    /// Validate settings (check for port conflicts, valid paths, etc.)
+    /// Validate settings: `Err` with the problems that block saving, else
+    /// `Ok` with warnings about configured ports another program is using.
+    /// The warnings probe ports (blocking), so async code calls
+    /// [`validate_skipping`](Self::validate_skipping) on the blocking pool.
     pub fn validate(&self) -> Result<Vec<String>, Vec<String>> {
-        let mut warnings = Vec::new();
+        self.validate_skipping(&[])
+    }
+
+    /// [`validate`](Self::validate), without "in use" warnings for `owned`
+    /// ports: ports CHAMP's own running services hold are not a conflict.
+    pub fn validate_skipping(&self, owned: &[u16]) -> Result<Vec<String>, Vec<String>> {
+        let errors = self.validation_errors();
+        if errors.is_empty() {
+            Ok(self.port_warnings(owned))
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// The blocking problems only, joined: no network probes, safe anywhere.
+    pub fn check(&self) -> Result<(), String> {
+        let errors = self.validation_errors();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        }
+    }
+
+    fn port_warnings(&self, owned: &[u16]) -> Vec<String> {
+        [
+            ("Web", self.web_port),
+            ("PHP-FPM", self.php_port),
+            ("MySQL", self.mysql_port),
+            ("PostgreSQL", self.postgresql_port),
+        ]
+        .into_iter()
+        .filter(|(_, port)| !owned.contains(port))
+        .filter(|(_, port)| !crate::config::is_port_available(*port))
+        .map(|(label, port)| format!("{label} port {port} may already be in use."))
+        .collect()
+    }
+
+    fn validation_errors(&self) -> Vec<String> {
         let mut errors = Vec::new();
-
-        // Check for port conflicts using the shared availability primitive.
-        if !crate::config::is_port_available(self.web_port) {
-            warnings.push(format!("Web port {} may already be in use.", self.web_port));
-        }
-
-        if !crate::config::is_port_available(self.php_port) {
-            warnings.push(format!(
-                "PHP-FPM port {} may already be in use.",
-                self.php_port
-            ));
-        }
-
-        if !crate::config::is_port_available(self.mysql_port) {
-            warnings.push(format!(
-                "MySQL port {} may already be in use.",
-                self.mysql_port
-            ));
-        }
-
-        if !crate::config::is_port_available(self.postgresql_port) {
-            warnings.push(format!(
-                "PostgreSQL port {} may already be in use.",
-                self.postgresql_port
-            ));
-        }
 
         // Check for valid port ranges
         if self.web_port == 0
@@ -432,12 +472,7 @@ impl AppSettings {
                 }
             }
         }
-
-        if errors.is_empty() {
-            Ok(warnings)
-        } else {
-            Err(errors)
-        }
+        errors
     }
 }
 
@@ -464,6 +499,17 @@ fn default_agent_connector_port() -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_missing_fields_keeps_the_fields_it_has() {
+        // Before, a missing `web_port` failed the whole parse and every
+        // setting (add-ons, workers, package selection) was reset.
+        let settings: AppSettings =
+            serde_json::from_str(r#"{ "mysql_port": 3310, "language": "th" }"#).unwrap();
+        assert_eq!(settings.mysql_port, 3310);
+        assert_eq!(settings.language, "th");
+        assert_eq!(settings.web_port, AppSettings::default().web_port);
+    }
 
     #[test]
     fn validate_rejects_duplicate_ports() {

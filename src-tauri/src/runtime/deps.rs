@@ -58,6 +58,14 @@ pub fn check_system_dependencies() -> DependencyCheckResult {
     }
 }
 
+/// Debian/Ubuntu multiarch library folder name for this CPU.
+#[cfg(target_os = "linux")]
+const MULTIARCH: &str = if cfg!(target_arch = "aarch64") {
+    "aarch64-linux-gnu"
+} else {
+    "x86_64-linux-gnu"
+};
+
 /// Check for libaio library on Linux
 #[cfg(target_os = "linux")]
 fn check_libaio() -> Dependency {
@@ -74,7 +82,9 @@ fn check_libaio() -> Dependency {
     let mut install_commands = vec![
         InstallCommand {
             distribution: "Ubuntu 24.04+ / Debian 12+".to_string(),
-            command: "sudo apt install libaio1t64 && sudo ln -sf /usr/lib/x86_64-linux-gnu/libaio.so.1.0.1 /usr/lib/x86_64-linux-gnu/libaio.so.1".to_string(),
+            command: format!(
+                "sudo apt install libaio1t64 && sudo ln -sf /usr/lib/{MULTIARCH}/libaio.so.1.0.1 /usr/lib/{MULTIARCH}/libaio.so.1"
+            ),
         },
         InstallCommand {
             distribution: "Ubuntu/Debian (older)".to_string(),
@@ -123,24 +133,15 @@ fn check_libaio() -> Dependency {
 /// Find the path to the libaio library file
 #[cfg(target_os = "linux")]
 fn find_libaio_path() -> Option<String> {
-    let paths = [
-        "/usr/lib/x86_64-linux-gnu/libaio.so.1.0.1",
-        "/usr/lib/x86_64-linux-gnu/libaio.so.1.0.0",
-        "/usr/lib64/libaio.so.1.0.1",
-        "/usr/lib64/libaio.so.1.0.0",
-        "/usr/lib/libaio.so.1.0.1",
-        "/usr/lib/libaio.so.1.0.0",
-        "/lib/x86_64-linux-gnu/libaio.so.1.0.1",
-        "/lib/x86_64-linux-gnu/libaio.so.1.0.0",
+    let dirs = [
+        format!("/usr/lib/{MULTIARCH}"),
+        "/usr/lib64".to_string(),
+        "/usr/lib".to_string(),
+        format!("/lib/{MULTIARCH}"),
     ];
-
-    for path in paths {
-        if Path::new(path).exists() {
-            return Some(path.to_string());
-        }
-    }
-
-    None
+    dirs.iter()
+        .flat_map(|dir| ["libaio.so.1.0.1", "libaio.so.1.0.0"].map(|file| format!("{dir}/{file}")))
+        .find(|path| Path::new(path).exists())
 }
 
 /// Get the target path for the symlink based on the library path
@@ -153,7 +154,7 @@ fn get_symlink_target(lib_path: &str) -> String {
     }
 
     // Fallback to common location
-    "/usr/lib/x86_64-linux-gnu/libaio.so.1".to_string()
+    format!("/usr/lib/{MULTIARCH}/libaio.so.1")
 }
 
 /// Check if a shared library is available on the system

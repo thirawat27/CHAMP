@@ -600,9 +600,7 @@ describe("Dashboard Component", () => {
         });
         expect(screen.queryByLabelText(/static domain/i)).not.toBeInTheDocument();
       });
-      expect(
-        screen.getByTitle("top-deadly-squirrel.ngrok-free.app")
-      ).toBeInTheDocument();
+      expect(screen.getByTitle("top-deadly-squirrel.ngrok-free.app")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /change domain/i })).toBeInTheDocument();
     });
   });

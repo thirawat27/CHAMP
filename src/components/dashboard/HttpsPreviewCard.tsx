@@ -236,9 +236,7 @@ export function HttpsPreviewCard({
                     setEditingDomain(true);
                   }}
                 >
-                  {configuredDomain !== ""
-                    ? t.httpsStaticDomainChange
-                    : t.httpsStaticDomainSet}
+                  {configuredDomain !== "" ? t.httpsStaticDomainChange : t.httpsStaticDomainSet}
                 </button>
               )}
             </div>

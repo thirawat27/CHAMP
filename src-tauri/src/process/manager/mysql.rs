@@ -211,11 +211,9 @@ pub(super) fn start_mysql(
 }
 
 pub(super) fn find_running_mysql_pid(paths: &RuntimePaths, port: u16) -> Option<u32> {
-    let pid = read_mysql_pid_file(&paths.mysql_data_dir)?;
-    if !process_exists(pid) {
-        return None;
-    }
-
+    // The pid file alone is not proof: after a crash its PID can be reused by
+    // an unrelated process, which adoption would later kill with its tree.
+    let pid = champ_mysql_pid_for_data_dir(paths)?;
     wait_port_accepting(port).then_some(pid)
 }
 

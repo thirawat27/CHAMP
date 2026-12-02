@@ -82,3 +82,43 @@ fn explains_a_static_domain_from_another_account() {
     assert!(error.contains("same ngrok account"));
     assert!(error.contains("clear the domain"));
 }
+
+#[test]
+fn every_supported_platform_has_a_pinned_ngrok_download() {
+    use install::{ngrok_download, NGROK_VERSION};
+    for (os, arch) in [
+        ("windows", "x86_64"),
+        ("windows", "aarch64"),
+        ("linux", "x86_64"),
+        ("linux", "aarch64"),
+        ("macos", "x86_64"),
+        ("macos", "aarch64"),
+    ] {
+        let (url, sha256) = ngrok_download(os, arch).unwrap();
+        assert!(url.starts_with("https://bin.ngrok.com/"), "{url}");
+        assert!(url.contains(&format!("-{NGROK_VERSION}-")), "{url}");
+        assert!(url.ends_with(".zip"), "{url}");
+        assert_eq!(sha256.len(), 64);
+        assert!(sha256.bytes().all(|b| b.is_ascii_hexdigit()));
+    }
+    assert!(ngrok_download("freebsd", "x86_64").is_err());
+}
+
+#[test]
+fn an_older_champ_ngrok_is_replaced_but_a_current_one_is_used() {
+    use install::{detect_ngrok, ngrok_executable_name, runtime_ngrok_paths, NGROK_VERSION};
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = dir.path();
+    let managed = runtime_ngrok_paths(runtime)[0].clone();
+    std::fs::create_dir_all(managed.parent().unwrap()).unwrap();
+    std::fs::write(&managed, "").unwrap();
+    let marker = crate::runtime::layout::marker_path(runtime, "ngrok");
+
+    // The unverified rolling download of earlier CHAMP versions.
+    std::fs::write(&marker, "version=v3-stable\n").unwrap();
+    assert_ne!(detect_ngrok(runtime).as_deref(), Some(managed.as_path()));
+
+    std::fs::write(&marker, format!("version={NGROK_VERSION}\n")).unwrap();
+    assert_eq!(detect_ngrok(runtime), Some(managed));
+    assert!(ngrok_executable_name().starts_with("ngrok"));
+}

@@ -79,10 +79,60 @@ pub(crate) fn extract_tar_xz(archive_path: &Path, dest: &Path) -> Result<(), Str
 }
 
 fn unpack_tar(reader: impl Read, archive_path: &Path, dest: &Path) -> Result<(), String> {
-    // `unpack` refuses entries that would escape `dest` and keeps file modes.
-    tar::Archive::new(reader)
-        .unpack(dest)
-        .map_err(|e| format!("Failed to extract {}: {}", archive_path.display(), e))
+    let fail = |e: io::Error| format!("Failed to extract {}: {}", archive_path.display(), e);
+    fs::create_dir_all(dest).map_err(fail)?;
+    let mut archive = tar::Archive::new(reader);
+    for entry in archive.entries().map_err(fail)? {
+        let mut entry = entry.map_err(fail)?;
+        // `unpack_in` refuses entry paths that escape `dest`, but a symlink's
+        // *target* may still point anywhere (`marker.txt -> ~/.bashrc`), and
+        // CHAMP later writes into and chmods files in this folder.
+        if matches!(
+            entry.header().entry_type(),
+            tar::EntryType::Symlink | tar::EntryType::Link
+        ) {
+            let path = entry.path().map_err(fail)?.into_owned();
+            let target = entry.link_name().map_err(fail)?.unwrap_or_default();
+            if !link_stays_inside(&path, &target, entry.header().entry_type()) {
+                return Err(format!(
+                    "Unsafe link in archive {}: {} -> {}",
+                    archive_path.display(),
+                    path.display(),
+                    target.display()
+                ));
+            }
+        }
+        entry.unpack_in(dest).map_err(fail)?;
+    }
+    Ok(())
+}
+
+/// Whether a link entry at `path` (relative to the archive root) pointing at
+/// `target` resolves inside the archive root. Symlink targets are relative to
+/// the link's folder; hard-link targets to the archive root.
+fn link_stays_inside(path: &Path, target: &Path, kind: tar::EntryType) -> bool {
+    use std::path::Component;
+    if target.is_absolute() || target.as_os_str().is_empty() {
+        return false;
+    }
+    let mut depth: usize = 0;
+    let base = if kind == tar::EntryType::Symlink {
+        path.parent().unwrap_or(Path::new(""))
+    } else {
+        Path::new("")
+    };
+    for component in base.components().chain(target.components()) {
+        match component {
+            Component::Normal(_) => depth += 1,
+            Component::CurDir => {}
+            Component::ParentDir => match depth.checked_sub(1) {
+                Some(up) => depth = up,
+                None => return false,
+            },
+            Component::RootDir | Component::Prefix(_) => return false,
+        }
+    }
+    true
 }
 
 /// Add execute permission (`a+rx`, owner write) on Unix; nothing elsewhere.
@@ -114,6 +164,43 @@ mod tests {
             writer.write_all(data).unwrap();
         }
         writer.finish().unwrap();
+    }
+
+    #[test]
+    fn link_targets_must_stay_inside_the_archive() {
+        use tar::EntryType::{Link, Symlink};
+        let ok = |path: &str, target: &str, kind| {
+            link_stays_inside(Path::new(path), Path::new(target), kind)
+        };
+        assert!(ok("bin/php", "php8.5", Symlink));
+        assert!(ok("lib/a/libx.so", "../libx.so.1", Symlink));
+        assert!(ok("bin/tool", "bin/real", Link));
+        assert!(!ok("caddy_installed.txt", "/home/user/.bashrc", Symlink));
+        assert!(!ok("bin/x", "../../etc/passwd", Symlink));
+        assert!(!ok("x", "../outside", Link));
+        assert!(!ok("x", "", Symlink));
+    }
+
+    #[test]
+    fn a_tar_with_an_escaping_symlink_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive_path = dir.path().join("evil.tar.gz");
+        {
+            let encoder = flate2::write::GzEncoder::new(
+                File::create(&archive_path).unwrap(),
+                flate2::Compression::fast(),
+            );
+            let mut builder = tar::Builder::new(encoder);
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(tar::EntryType::Symlink);
+            header.set_size(0);
+            builder
+                .append_link(&mut header, "marker.txt", "../../outside.txt")
+                .unwrap();
+            builder.into_inner().unwrap().finish().unwrap();
+        }
+        let error = extract_tar_gz(&archive_path, &dir.path().join("dest")).unwrap_err();
+        assert!(error.contains("Unsafe link"), "{error}");
     }
 
     #[test]

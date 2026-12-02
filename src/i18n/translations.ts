@@ -318,7 +318,6 @@ export interface Translations {
   wizardExtractVerb: string;
   wizardAllComponents: string;
   wizardComponentCount: string;
-  wizardInstalling: string;
   wizardPreparing: string;
   wizardRuntimeInstalled: string;
   wizardReadyToStartStack: string;
@@ -332,7 +331,6 @@ export interface Translations {
   wizardEolNote: string;
 
   // Errors
-  genericError: string;
   unknownError: string;
 
   // Footer / Status
@@ -362,7 +360,6 @@ export interface Translations {
   addonManage: string;
   addonPortInvalid: string;
   addonOpenLog: string;
-  addonsNoneEnabled: string;
   shortcutAddons: string;
   shortcutMailInbox: string;
   addonSettingsSavedAtOnce: string;
@@ -373,7 +370,6 @@ export interface Translations {
   addonOpenAdmin: string;
   addonOpenConsole: string;
   addonOpenPage: string;
-  addonCustomTitle: string;
   addonCustomHelp: string;
   addonCustomAdd: string;
   addonCustomEdit: string;
@@ -549,8 +545,7 @@ const th: Translations = {
   logDoctorKnownError: "error ที่รู้จัก",
   logDoctorAiMatch: "AI วิเคราะห์",
   logDoctorAiReady: "โมเดล AI {name} ({params} พารามิเตอร์) พร้อมใช้ ทำงานออฟไลน์ในเครื่อง",
-  logDoctorAiOff:
-    "โหมด error ที่รู้จัก เปิด AI ออฟไลน์เพื่อให้เข้าใจข้อความ error ที่เขียนต่างออกไปด้วย",
+  logDoctorAiOff: "โหมด error ที่รู้จัก เปิด AI ออฟไลน์เพื่อให้เข้าใจข้อความ error ที่เขียนต่างออกไปด้วย",
   logDoctorEnableAi: "เปิดใช้ AI ({size})",
   logDoctorDownloading: "กำลังดาวน์โหลดโมเดล AI {percent}%",
   logDoctorRemoveAi: "ลบโมเดล AI",
@@ -564,8 +559,7 @@ const th: Translations = {
   doctorActionOpenMysqlData: "เปิดโฟลเดอร์ข้อมูล MySQL",
   doctorActionOpenPostgresqlData: "เปิดโฟลเดอร์ข้อมูล PostgreSQL",
   httpsPreview: "พรีวิว HTTPS",
-  httpsTunnelDescription:
-    "สร้างลิงก์ HTTPS สาธารณะอัตโนมัติผ่าน ngrok สำหรับทดสอบและแชร์งานชั่วคราว",
+  httpsTunnelDescription: "สร้างลิงก์ HTTPS สาธารณะอัตโนมัติผ่าน ngrok สำหรับทดสอบและแชร์งานชั่วคราว",
   httpsTunnelStart: "เริ่ม HTTPS",
   httpsTunnelStop: "หยุด HTTPS",
   httpsTunnelOpen: "เปิดลิงก์ HTTPS",
@@ -602,8 +596,7 @@ const th: Translations = {
 
   // Settings
   settingsTitle: "การตั้งค่า",
-  settingsDescription:
-    "พอร์ต เวอร์ชัน PHP เครื่องมือฐานข้อมูล บริการเสริม Log Doctor และการเริ่มต้น",
+  settingsDescription: "พอร์ต เวอร์ชัน PHP เครื่องมือฐานข้อมูล บริการเสริม Log Doctor และการเริ่มต้น",
   ports: "พอร์ต",
   port: "พอร์ต",
   httpPort: "HTTP",
@@ -667,8 +660,7 @@ const th: Translations = {
   debugMenu: "เมนูดีบัก",
   viewDownloadFolder: "เปิดโฟลเดอร์ดาวน์โหลด",
   resetInstallation: "รีเซ็ตการติดตั้ง",
-  resetInstallationConfirm:
-    "รีเซ็ตการติดตั้งหรือไม่ การทำงานนี้จะหยุดบริการทั้งหมดและลบไฟล์รันไทม์",
+  resetInstallationConfirm: "รีเซ็ตการติดตั้งหรือไม่ การทำงานนี้จะหยุดบริการทั้งหมดและลบไฟล์รันไทม์",
   resetFailed: "รีเซ็ตไม่สำเร็จ",
   openDownloadFolderFailed: "เปิดโฟลเดอร์ดาวน์โหลดไม่สำเร็จ",
   showFirstRunWizard: "แสดงตัวช่วยติดตั้งครั้งแรก",
@@ -745,8 +737,7 @@ const th: Translations = {
   wizardDownloadAndInstall: "ดาวน์โหลดและติดตั้ง",
   wizardMissingSystemDependencies: "ขาด dependency ของระบบ",
   wizardInstallCommand: "คำสั่งติดตั้งสำหรับดิสโทรของคุณ:",
-  wizardDependencyRetryCopy:
-    'หลังติดตั้ง dependency แล้ว ให้กด "ตรวจสอบอีกครั้ง" เพื่อดำเนินการต่อ',
+  wizardDependencyRetryCopy: 'หลังติดตั้ง dependency แล้ว ให้กด "ตรวจสอบอีกครั้ง" เพื่อดำเนินการต่อ',
   wizardRetryCheck: "ตรวจสอบอีกครั้ง",
   wizardInstallationSummary: "สรุปการติดตั้ง:",
   wizardKeepAndInstall: "เก็บไว้และติดตั้ง",
@@ -755,13 +746,11 @@ const th: Translations = {
   wizardExtractVerb: "แตกไฟล์",
   wizardAllComponents: "ทุกส่วนประกอบ",
   wizardComponentCount: "ทั้งหมด {count} รายการ",
-  wizardInstalling: "กำลังติดตั้ง...",
   wizardPreparing: "กำลังเตรียม...",
   wizardRuntimeInstalled: "ติดตั้งรันไทม์แล้ว",
   wizardReadyToStartStack: "CHAMP พร้อมเริ่มสแต็กเว็บในเครื่องแล้ว",
   wizardContinueToDashboard: "ไปที่แดชบอร์ด",
-  wizardNoExistingInstallation:
-    "ไม่พบการติดตั้งเดิม โปรดดาวน์โหลดคอมโพเนนต์รันไทม์เพื่อดำเนินการต่อ",
+  wizardNoExistingInstallation: "ไม่พบการติดตั้งเดิม โปรดดาวน์โหลดคอมโพเนนต์รันไทม์เพื่อดำเนินการต่อ",
   wizardRecommended: "แนะนำ",
   wizardLoadingPackages: "กำลังโหลดแพ็กเกจที่มี...",
   wizardFailedToLoadPackages: "ไม่สามารถโหลดแพ็กเกจที่มีได้",
@@ -771,7 +760,6 @@ const th: Translations = {
     "เวอร์ชัน EOL ไม่ได้รับการซัพพอร์ตและอาจมีช่องโหว่ด้านความปลอดภัย PHP 5.5-7.3 ใช้ได้เฉพาะบน Windows",
 
   // Errors
-  genericError: "เกิดข้อผิดพลาด",
   unknownError: "ข้อผิดพลาดที่ไม่รู้จัก",
 
   // Footer / Status
@@ -802,7 +790,6 @@ const th: Translations = {
   addonManage: "จัดการ",
   addonPortInvalid: "ใช้พอร์ต 1024 ถึง 65535",
   addonOpenLog: "เปิดโฟลเดอร์ log",
-  addonsNoneEnabled: "ยังไม่ได้เปิดใช้บริการเสริม",
   shortcutAddons: "บริการเสริม ค่าตั้งค่าโปรเจกต์ และงานเบื้องหลัง",
   shortcutMailInbox: "เปิดกล่องจดหมาย Mailpit",
   addonSettingsSavedAtOnce: "การเปลี่ยนแปลงในส่วนนี้บันทึกทันที ไม่ต้องกด บันทึก",
@@ -814,7 +801,6 @@ const th: Translations = {
   addonOpenAdmin: "เปิดหน้าผู้ดูแล",
   addonOpenConsole: "เปิดคอนโซล",
   addonOpenPage: "เปิดหน้าเว็บ",
-  addonCustomTitle: "บริการของคุณเอง",
   addonCustomHelp:
     "เพิ่มบริการที่ใช้โปรแกรมของคุณเอง เช่น Valkey หรือ Redis เวอร์ชันอื่น CHAMP จะเปิด/ปิดพร้อมสแต็กและรอพอร์ตให้",
   addonCustomAdd: "เพิ่มบริการ",
@@ -827,8 +813,7 @@ const th: Translations = {
   addonCustomName: "ชื่อ",
   addonCustomCommand: "ตำแหน่งโปรแกรม (เต็ม)",
   addonCustomArgs: "อาร์กิวเมนต์",
-  addonCustomArgsHelp:
-    "{port} และ {data_dir} จะถูกแทนที่ตอนเริ่ม ใช้เครื่องหมายคำพูดครอบคำที่มีช่องว่าง",
+  addonCustomArgsHelp: "{port} และ {data_dir} จะถูกแทนที่ตอนเริ่ม ใช้เครื่องหมายคำพูดครอบคำที่มีช่องว่าง",
   addonCustomWeb: "พอร์ตนี้เปิดหน้าเว็บได้",
   envProject: "โปรเจกต์",
   envWholeStack: "ทั้งสแต็ก (ไม่ระบุโปรเจกต์)",
@@ -860,16 +845,14 @@ const th: Translations = {
   workerCommandHelp:
     "คำแรกต้องเป็นไฟล์ในโปรเจกต์ เช่น artisan queue:work หรือ bin/console messenger:consume",
   xdebugToggle: "เปิด Xdebug (ดีบักทีละขั้น)",
-  xdebugHelp:
-    "เชื่อมต่อเฉพาะเมื่อเรียกด้วย XDEBUG_TRIGGER หรือส่วนขยายเบราว์เซอร์ ให้ IDE ฟังที่พอร์ต {port}",
+  xdebugHelp: "เชื่อมต่อเฉพาะเมื่อเรียกด้วย XDEBUG_TRIGGER หรือส่วนขยายเบราว์เซอร์ ให้ IDE ฟังที่พอร์ต {port}",
   xdebugUnavailable:
     "ยังไม่มี Xdebug: ดาวน์โหลดไฟล์ที่ตรงกับ PHP ตัวนี้ (เวอร์ชัน, TS/NTS, x64) จาก xdebug.org/download แล้ววางในโฟลเดอร์นี้ (PHP ของ CHAMP บน macOS/Linux โหลด Xdebug ไม่ได้)",
   settingsGroupPhpExtensions: "ส่วนขยาย PHP",
   phpExtensionsTitle: "ส่วนขยาย PHP",
   phpExtensionsHelp:
     "เปิดหรือปิดส่วนขยายของ PHP เวอร์ชันที่ใช้อยู่ บันทึกทันทีแยกตามเวอร์ชัน แล้ว CHAMP รีสตาร์ต PHP ให้เอง ใช้ทั้งกับเว็บไซต์ (PHP-FPM) และคำสั่ง php / composer",
-  phpExtensionsNone:
-    "PHP ตัวนี้ไม่มีไฟล์ส่วนขยายแยก (บิลด์แบบ static บน macOS/Linux) ส่วนขยายถูกรวมมาในตัวแล้ว",
+  phpExtensionsNone: "PHP ตัวนี้ไม่มีไฟล์ส่วนขยายแยก (บิลด์แบบ static บน macOS/Linux) ส่วนขยายถูกรวมมาในตัวแล้ว",
   phpExtensionsFilter: "ค้นหาส่วนขยาย",
   phpExtensionsDefault: "ค่าเริ่มต้น",
   phpExtensionsApplying: "กำลังบันทึกและรีสตาร์ต PHP...",
@@ -1211,7 +1194,6 @@ const en: Translations = {
   wizardExtractVerb: "Extract",
   wizardAllComponents: "all components",
   wizardComponentCount: "{count} in total",
-  wizardInstalling: "Installing...",
   wizardPreparing: "Preparing...",
   wizardRuntimeInstalled: "Runtime installed",
   wizardReadyToStartStack: "CHAMP is ready to start the local web stack.",
@@ -1227,7 +1209,6 @@ const en: Translations = {
     "EOL versions are unsupported and may have security vulnerabilities. PHP 5.5-7.3 are available on Windows only.",
 
   // Errors
-  genericError: "An error occurred",
   unknownError: "Unknown error",
 
   // Footer / Status
@@ -1258,7 +1239,6 @@ const en: Translations = {
   addonManage: "Manage",
   addonPortInvalid: "Use a port from 1024 to 65535",
   addonOpenLog: "Open logs folder",
-  addonsNoneEnabled: "No add-on is on",
   shortcutAddons: "Add-on services, project configuration, and background tasks",
   shortcutMailInbox: "Open the Mailpit inbox",
   addonSettingsSavedAtOnce: "Changes here are saved at once; Save is not needed.",
@@ -1270,7 +1250,6 @@ const en: Translations = {
   addonOpenAdmin: "Open admin",
   addonOpenConsole: "Open console",
   addonOpenPage: "Open page",
-  addonCustomTitle: "Your own services",
   addonCustomHelp:
     "Add a service that runs from your own program, such as Valkey or another Redis version. CHAMP starts and stops it with the stack and waits for its port.",
   addonCustomAdd: "Add service",

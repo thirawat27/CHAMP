@@ -31,8 +31,11 @@ pub async fn get_installed_php_versions() -> Result<Vec<InstalledPhpVersionDto>,
     let runtime_dir = RuntimeDownloader::new().get_runtime_dir()?;
     let active_php = AppSettings::load().package_selection.php;
     let packages = crate::runtime::packages::get_available_packages();
-    let legacy_version =
-        read_marker_version(&crate::runtime::layout::marker_path(&runtime_dir, "php"));
+    // Only the pre-versions layout (one PHP, no php_versions folder) is
+    // described by the shared marker.
+    let legacy_version = (!crate::runtime::layout::php_versions_dir(&runtime_dir).exists())
+        .then(|| read_marker_version(&crate::runtime::layout::marker_path(&runtime_dir, "php")))
+        .flatten();
 
     Ok(packages
         .php

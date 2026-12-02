@@ -328,6 +328,131 @@ fn test_htaccess_parser_maps_php_directory_index() {
     );
 }
 
+/// Live check: `CHAMP_TEST_CADDY=<path to caddy> cargo test -- --ignored caddy_accepts`.
+#[test]
+#[ignore]
+fn caddy_accepts_the_generated_htaccess_rules() {
+    let Some(caddy) = std::env::var_os("CHAMP_TEST_CADDY") else {
+        eprintln!("CHAMP_TEST_CADDY is not set; skipping");
+        return;
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let projects = temp.path().join("projects");
+    let config = temp.path().join("config");
+    let logs = temp.path().join("logs");
+    for dir in [&config, &logs, &temp.path().join("adminer")] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    for (folder, htaccess) in [
+        (
+            "grav",
+            "RewriteEngine On\nRewriteRule ^(user)/(.*)\\.(txt|md|yaml|yml|php|twig|sh|bat)$ error [F]\nRewriteCond %{REQUEST_FILENAME} !-f\nRewriteRule ^(.*)$ index.php?url=$1 [QSA,L]\n",
+        ),
+        (
+            "shop",
+            "<FilesMatch \"\\.(sql|log|ini)$\">\nRequire all denied\n</FilesMatch>\n<Files \"*.bak\">\nDeny from all\n</Files>\n",
+        ),
+    ] {
+        let dir = projects.join(folder);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".htaccess"), htaccess).unwrap();
+    }
+    let runtime_paths = RuntimePaths {
+        caddy: caddy.clone().into(),
+        php_cgi: temp.path().join("php-cgi"),
+        php_ini: temp.path().join("php.ini"),
+        mysql: temp.path().join("mysql"),
+        postgresql: temp.path().join("postgres"),
+        adminer: temp.path().join("adminer"),
+        mysql_data_dir: temp.path().join("mysql-data"),
+        postgresql_data_dir: temp.path().join("postgresql-data"),
+        logs_dir: logs,
+        config_dir: config.clone(),
+        projects_dir: projects,
+    };
+    for file in [
+        "grav/user/accounts/admin.yaml",
+        "grav/user/pages/photo.png",
+        "shop/backup.sql",
+        "shop/notes.bak",
+        "shop/readme.txt",
+    ] {
+        let path = runtime_paths.projects_dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "secret").unwrap();
+    }
+    const PORT: u16 = 18_091;
+    let caddyfile = config.join("Caddyfile");
+    generate_caddyfile(
+        &caddyfile,
+        &runtime_paths,
+        PORT,
+        9000,
+        &config.join("welcome"),
+        true,
+        false,
+    )
+    .unwrap();
+
+    let output = std::process::Command::new(&caddy)
+        .args(["validate", "--adapter", "caddyfile", "--config"])
+        .arg(&caddyfile)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "caddy validate failed:\n{}\n{}",
+        String::from_utf8_lossy(&output.stderr),
+        std::fs::read_to_string(&caddyfile).unwrap()
+    );
+
+    let mut server = std::process::Command::new(&caddy)
+        .args(["run", "--adapter", "caddyfile", "--config"])
+        .arg(&caddyfile)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let status_of = |host: &str, path: &str| -> u16 {
+        use std::io::{Read, Write};
+        for _ in 0..50 {
+            if let Ok(mut stream) = std::net::TcpStream::connect(("127.0.0.1", PORT)) {
+                write!(
+                    stream,
+                    "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+                let mut response = String::new();
+                let _ = stream.read_to_string(&mut response);
+                return response
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|code| code.parse().ok())
+                    .unwrap_or(0);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        0
+    };
+    let results = [
+        ("localhost", "/grav/user/accounts/admin.yaml", 403),
+        ("localhost", "/grav/user/pages/photo.png", 200),
+        ("localhost", "/shop/backup.sql", 403),
+        ("localhost", "/shop/BACKUP.SQL", 403),
+        ("localhost", "/shop/notes.bak", 403),
+        ("localhost", "/shop/readme.txt", 200),
+        ("shop.localhost", "/backup.sql", 403),
+        ("shop.localhost", "/readme.txt", 200),
+        ("grav.localhost", "/user/accounts/admin.yaml", 403),
+    ]
+    .map(|(host, path, expected)| (host, path, expected, status_of(host, path)));
+    let _ = server.kill();
+    let _ = server.wait();
+    for (host, path, expected, actual) in results {
+        assert_eq!(actual, expected, "{host}{path}");
+    }
+}
+
 #[test]
 fn test_generate_caddyfile_includes_htaccess_compatibility_rules() {
     let temp = tempfile::tempdir().expect("failed to create temp dir");

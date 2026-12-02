@@ -2,8 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { Check, Copy, FileCode2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useCopiedFlag } from "../../hooks/useCopiedFlag";
+import { useProjects } from "../../hooks/useProjects";
 import { useTranslation } from "../../stores/preferencesStore";
-import { EnvProfilesReply, ProjectInfo } from "../../types/addons";
+import { EnvProfilesReply } from "../../types/addons";
 import { AudioManager } from "../../utils/audioManager";
 
 interface EnvProfilesPanelProps {
@@ -18,19 +19,12 @@ interface EnvProfilesPanelProps {
  */
 export function EnvProfilesPanel({ refreshKey }: EnvProfilesPanelProps) {
   const { t } = useTranslation();
-  const [projects, setProjects] = useState<ProjectInfo[]>([]);
+  const projects = useProjects();
   const [project, setProject] = useState("");
   const [reply, setReply] = useState<EnvProfilesReply | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const { copied, markCopied } = useCopiedFlag();
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    Promise.resolve()
-      .then(() => invoke<ProjectInfo[]>("get_project_info", { name: null }))
-      .then((list) => setProjects(Array.isArray(list) ? list : []))
-      .catch(() => setProjects([]));
-  }, []);
 
   // A new object whenever the project or an add-on changes, so the lines reload.
   const request = useMemo(() => ({ project, refreshKey }), [project, refreshKey]);

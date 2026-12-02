@@ -269,7 +269,7 @@ const getPackageUrlForPlatform = (pkg: PlatformUrls, platformKey: string): strin
   }
 };
 
-export const hasPackageUrlForPlatform = (pkg: PlatformUrls, platformKey: string): boolean =>
+const hasPackageUrlForPlatform = (pkg: PlatformUrls, platformKey: string): boolean =>
   getPackageUrlForPlatform(pkg, platformKey).trim().length > 0;
 
 /** Packages of a catalog list that have a download for this platform. */

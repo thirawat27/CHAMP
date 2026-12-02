@@ -424,8 +424,11 @@ pub(super) fn lsof_lists_executable(field_output: &str, executable: &str) -> boo
 // R-11: `update_health` polls process liveness on every frontend refresh
 // (~3.5s) whenever CHAMP adopted an existing/external process. On Windows each
 // check spawns `tasklist`, so an adopted process spawns a process continuously.
-// A short time-based cache collapses bursts of repeated checks for the same PID.
-pub(super) const PROCESS_EXISTS_TTL: Duration = Duration::from_millis(1500);
+// The cache must outlive one poll interval (STATUS_POLL_INTERVAL_MS, 3.5s, in
+// src/constants.ts) to help at all: at 1.5s every poll missed it and spawned
+// `tasklist` again. At 4s about every other poll is served from the cache, and
+// a dead adopted process is still noticed within two polls.
+pub(super) const PROCESS_EXISTS_TTL: Duration = Duration::from_millis(4000);
 
 #[allow(clippy::type_complexity)]
 pub(super) static PROCESS_EXISTS_CACHE: OnceLock<Mutex<HashMap<u32, (Instant, bool)>>> =

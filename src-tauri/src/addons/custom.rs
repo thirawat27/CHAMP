@@ -10,22 +10,11 @@ use crate::config::{AppSettings, CustomAddon};
 use std::ffi::OsString;
 use std::path::Path;
 
-const MAX_ID_LEN: usize = 32;
+use super::{valid_id, MAX_ID_LEN};
+
 const MAX_NAME_LEN: usize = 40;
 const MAX_ARGS: usize = 32;
 const MAX_ARG_LEN: usize = 512;
-
-/// Lowercase letter first, then lowercase letters, digits, or inner hyphens.
-fn valid_id(id: &str) -> bool {
-    let bytes = id.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= MAX_ID_LEN
-        && bytes[0].is_ascii_lowercase()
-        && bytes
-            .iter()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
-        && bytes[bytes.len() - 1] != b'-'
-}
 
 /// Check a definition the user typed. The binary must exist now; it may
 /// disappear later, which `check_runnable` reports at start.
@@ -95,7 +84,7 @@ pub(super) fn upsert(settings: &mut AppSettings, mut addon: CustomAddon) -> Resu
         Some(saved) => *saved = addon,
         None => next.addons.custom.push(addon),
     }
-    next.validate().map_err(|errors| errors.join("; "))?;
+    next.check()?;
     *settings = next;
     Ok(())
 }

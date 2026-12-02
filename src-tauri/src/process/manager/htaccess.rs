@@ -14,6 +14,22 @@ pub(super) struct HtaccessCompatibilityRule {
     pub(super) directory_indexes: Vec<String>,
     pub(super) deny_all: bool,
     pub(super) disable_indexes: bool,
+    /// Paths the directory forbids (`<FilesMatch> Require all denied`,
+    /// `RewriteRule <re> - [F]`), as regexps over the path below this
+    /// directory (no leading `/`). See [`deny_path_regexp`].
+    pub(super) deny_patterns: Vec<String>,
+    /// The front controller rule's own pattern, kept when its target uses
+    /// `$1`-style backreferences so they can be captured.
+    pub(super) front_controller_pattern: Option<String>,
+    /// `[QSA]`: the target's query is added to the request's, not swapped for it.
+    pub(super) front_controller_qsa: bool,
+}
+
+/// A scoped section the parser is inside: only a top-level `<Files>` /
+/// `<FilesMatch>` is translated (to a deny pattern), anything else is skipped.
+enum Section {
+    Files(Option<String>),
+    Other,
 }
 
 pub(super) fn discover_htaccess_rules(projects_dir: &Path) -> Vec<HtaccessCompatibilityRule> {
@@ -33,6 +49,38 @@ pub(super) fn discover_htaccess_rules(projects_dir: &Path) -> Vec<HtaccessCompat
             .then_with(|| a.request_prefix.cmp(&b.request_prefix))
     });
     rules
+}
+
+/// A cheap fingerprint of what the generated Caddyfile depends on in the
+/// projects folder: every `.htaccess` (path, size, modification time) and
+/// which project folders serve `public/`. A change means the running web
+/// server's rules are stale.
+pub(super) fn site_rules_fingerprint(projects_dir: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+
+    let mut files = Vec::new();
+    collect_htaccess_files(projects_dir, &mut files);
+    files.sort();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for file in &files {
+        file.hash(&mut hasher);
+        if let Ok(metadata) = fs::metadata(file) {
+            metadata.len().hash(&mut hasher);
+            metadata.modified().ok().hash(&mut hasher);
+        }
+    }
+    if let Ok(entries) = fs::read_dir(projects_dir) {
+        let mut public_roots: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|folder| {
+                super::welcome::has_index_file(&folder.join(crate::projects::PUBLIC_DIR))
+            })
+            .collect();
+        public_roots.sort();
+        public_roots.hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 // R-10: Bound the .htaccess scan so it cannot walk forever or waste time.
@@ -106,9 +154,15 @@ pub(super) fn parse_htaccess_file(
         ..Default::default()
     };
 
-    let mut scoped_depth = 0_usize;
+    let mut sections: Vec<Section> = Vec::new();
     let mut denies = false;
     let mut allows_exception = false;
+    // Access lines inside the current top-level <Files>/<FilesMatch>.
+    let mut section_denies = false;
+    let mut section_allows = false;
+    // A RewriteCond applies to the next RewriteRule only, and a conditional
+    // [F] cannot be expressed as a plain path rule.
+    let mut pending_condition = false;
 
     for raw_line in content.lines() {
         let line = strip_htaccess_comment(raw_line);
@@ -118,26 +172,52 @@ pub(super) fn parse_htaccess_file(
 
         let lower = line.to_ascii_lowercase();
         if opens_scoped_section(&lower) {
-            scoped_depth += 1;
+            let section = match files_section_pattern(&line) {
+                Some(pattern) if sections.is_empty() => Section::Files(pattern),
+                _ => Section::Other,
+            };
+            if sections.is_empty() {
+                section_denies = false;
+                section_allows = false;
+            }
+            sections.push(section);
             continue;
         }
         if closes_scoped_section(&lower) {
-            scoped_depth = scoped_depth.saturating_sub(1);
+            if let Some(Section::Files(Some(pattern))) = sections.pop() {
+                // "Deny from all" plus "Allow from 127.0.0.1" is local-only,
+                // and CHAMP is local-only: only an unconditional deny counts.
+                if sections.is_empty() && section_denies && !section_allows {
+                    rule.deny_patterns.push(pattern);
+                }
+            }
             continue;
         }
 
-        // `<Files secret.php> Deny from all </Files>` protects one file, not the
-        // whole directory, and CHAMP has no per-file rule to translate it to.
-        if scoped_depth > 0 {
+        if let Some(section) = sections.last() {
+            // Only a top-level <Files>/<FilesMatch> maps to a path rule;
+            // <If>, <Limit>, and nested sections apply to some requests only.
+            if sections.len() == 1 && matches!(section, Section::Files(_)) {
+                if denies_access(&lower) {
+                    section_denies = true;
+                } else if allows_exception_line(&lower) {
+                    section_allows = true;
+                }
+            }
             continue;
         }
 
-        if lower.contains("deny from all") || lower.contains("require all denied") {
+        if denies_access(&lower) {
             denies = true;
             continue;
         }
-        if lower.starts_with("allow from") || lower.starts_with("require ip") {
+        if allows_exception_line(&lower) {
             allows_exception = true;
+            continue;
+        }
+
+        if lower.starts_with("rewritecond") {
+            pending_condition = true;
             continue;
         }
 
@@ -164,17 +244,30 @@ pub(super) fn parse_htaccess_file(
         }
 
         if lower.starts_with("rewriterule") {
-            if let Some(replacement) = rewrite_rule_replacement(&line) {
-                let replacement_lower = replacement.to_ascii_lowercase();
-                if is_front_controller_rewrite(&replacement_lower) {
-                    rule.front_controller = Some(resolve_htaccess_target(
-                        &replacement,
-                        &rule.request_prefix,
-                        &rule.project_prefix,
-                    ));
-                } else if is_extensionless_php_rewrite(&replacement_lower) {
-                    rule.extensionless_php = true;
+            let conditional = std::mem::take(&mut pending_condition);
+            let Some(parts) = RewriteRuleParts::parse(&line) else {
+                continue;
+            };
+            if parts.forbids() {
+                if !conditional {
+                    if let Some(pattern) = rewrite_deny_pattern(&parts.pattern) {
+                        rule.deny_patterns.push(pattern);
+                    }
                 }
+                continue;
+            }
+            let replacement_lower = parts.target.to_ascii_lowercase();
+            if is_front_controller_rewrite(&replacement_lower) {
+                rule.front_controller = Some(resolve_htaccess_target(
+                    &parts.target,
+                    &rule.request_prefix,
+                    &rule.project_prefix,
+                ));
+                rule.front_controller_pattern =
+                    has_backreference(&parts.target).then(|| parts.pattern.clone());
+                rule.front_controller_qsa = parts.has_flag("QSA");
+            } else if is_extensionless_php_rewrite(&replacement_lower) {
+                rule.extensionless_php = true;
             }
         }
     }
@@ -182,6 +275,10 @@ pub(super) fn parse_htaccess_file(
     // "Deny from all" plus "Allow from 127.0.0.1" is a local-only area, and CHAMP
     // is local-only, so only an unconditional deny becomes a 403 rule.
     rule.deny_all = denies && !allows_exception;
+    // A pattern Caddy cannot take is dropped rather than breaking the config.
+    let prefix = rule.request_prefix.clone();
+    rule.deny_patterns
+        .retain(|pattern| caddy_regexp_usable(&deny_path_regexp(&prefix, pattern)));
 
     if rule.extensionless_php
         || rule.front_controller.is_some()
@@ -189,6 +286,7 @@ pub(super) fn parse_htaccess_file(
         || !rule.directory_indexes.is_empty()
         || rule.deny_all
         || rule.disable_indexes
+        || !rule.deny_patterns.is_empty()
     {
         Some(rule)
     } else {
@@ -226,6 +324,208 @@ fn closes_scoped_section(lower_line: &str) -> bool {
         .is_some_and(|rest| section_name(rest).is_some_and(|name| SCOPED_SECTIONS.contains(&name)))
 }
 
+fn denies_access(lower_line: &str) -> bool {
+    lower_line.contains("deny from all") || lower_line.contains("require all denied")
+}
+
+fn allows_exception_line(lower_line: &str) -> bool {
+    lower_line.starts_with("allow from") || lower_line.starts_with("require ip")
+}
+
+/// For a `<Files …>` / `<FilesMatch …>` opening line, the deny pattern (over
+/// the path below the directory) its access lines would protect: `Some(None)`
+/// when it is such a section but the name cannot be translated, `None` when
+/// the line opens another kind of section.
+fn files_section_pattern(line: &str) -> Option<Option<String>> {
+    let inner = line.trim().strip_prefix('<')?.trim_end_matches('>').trim();
+    let (name, argument) = inner
+        .split_once(char::is_whitespace)
+        .map(|(name, rest)| (name, rest.trim()))
+        .unwrap_or((inner, ""));
+    let unquote = |value: &str| value.trim().trim_matches(['"', '\'']).to_string();
+    let file_name_regexp = if name.eq_ignore_ascii_case("filesmatch") {
+        unquote(argument)
+    } else if name.eq_ignore_ascii_case("files") {
+        match argument.strip_prefix('~') {
+            // `<Files ~ "re">` is the old spelling of <FilesMatch>.
+            Some(regexp) => unquote(regexp),
+            None => format!("^{}$", glob_to_regexp(&unquote(argument))),
+        }
+    } else {
+        return None;
+    };
+    Some((!file_name_regexp.is_empty()).then(|| file_name_deny_pattern(&file_name_regexp)))
+}
+
+/// Apache `<Files>` wildcards (`*`, `?`) within one path segment.
+fn glob_to_regexp(glob: &str) -> String {
+    let mut out = String::new();
+    for ch in glob.chars() {
+        match ch {
+            '*' => out.push_str("[^/]*"),
+            '?' => out.push_str("[^/]"),
+            other => out.push_str(&regex::escape(&other.to_string())),
+        }
+    }
+    out
+}
+
+/// A file-name regexp (matched against the last path segment, in any
+/// sub-folder) as a pattern over the path below the directory.
+fn file_name_deny_pattern(file_name_regexp: &str) -> String {
+    match file_name_regexp.strip_prefix('^') {
+        Some(anchored) => format!("(?:.*/)?(?:{anchored})"),
+        None => format!("(?:.*/)?[^/]*?(?:{file_name_regexp})"),
+    }
+}
+
+/// A `RewriteRule` pattern (per-directory: matched against the path below the
+/// directory, no leading `/`) as a deny pattern. Negated patterns are skipped.
+fn rewrite_deny_pattern(pattern: &str) -> Option<String> {
+    if pattern.starts_with('!') {
+        return None;
+    }
+    Some(match pattern.strip_prefix('^') {
+        Some(anchored) => format!("(?:{anchored})"),
+        None => format!(".*?(?:{pattern})"),
+    })
+}
+
+/// The full `path_regexp` for a deny pattern under `prefix` (a URL path such
+/// as `/site/user`). Case-insensitive: on a case-insensitive file system
+/// (Windows, default macOS) `/BACKUP.SQL` reaches the same file.
+pub(super) fn deny_path_regexp(prefix: &str, pattern: &str) -> String {
+    format!(
+        "(?i)^{}/{}",
+        regex::escape(prefix.trim_end_matches('/')),
+        pattern
+    )
+}
+
+/// Whether Caddy can take `regexp` as a matcher token: valid RE2-style syntax
+/// (no look-around or backreferences, like Go's regexp) and no braces, which a
+/// Caddyfile reads as placeholders (`{2,3}` counts included).
+pub(super) fn caddy_regexp_usable(regexp: &str) -> bool {
+    !regexp.contains(['{', '}']) && regex::Regex::new(regexp).is_ok()
+}
+
+fn has_backreference(target: &str) -> bool {
+    target
+        .as_bytes()
+        .windows(2)
+        .any(|pair| pair[0] == b'$' && pair[1].is_ascii_digit())
+}
+
+struct RewriteRuleParts {
+    pattern: String,
+    target: String,
+    flags: Vec<String>,
+}
+
+impl RewriteRuleParts {
+    fn parse(line: &str) -> Option<Self> {
+        let unquote = |value: &str| value.trim_matches(['"', '\'']).to_string();
+        let mut tokens = line.split_whitespace().skip(1);
+        let pattern = unquote(tokens.next()?);
+        let target = unquote(tokens.next()?);
+        let flags = tokens
+            .next()
+            .map(|flags| {
+                flags
+                    .trim_matches(['[', ']'])
+                    .split(',')
+                    .map(|flag| flag.trim().to_ascii_uppercase())
+                    .collect()
+            })
+            .unwrap_or_default();
+        (!pattern.is_empty() && !target.is_empty()).then_some(Self {
+            pattern,
+            target,
+            flags,
+        })
+    }
+
+    fn has_flag(&self, name: &str) -> bool {
+        self.flags.iter().any(|flag| flag == name)
+    }
+
+    /// `[F]` (403) or `[G]` (410): Apache refuses the request.
+    fn forbids(&self) -> bool {
+        self.has_flag("F")
+            || self.has_flag("FORBIDDEN")
+            || self.has_flag("G")
+            || self.has_flag("GONE")
+    }
+}
+
+/// The front controller target for a rule, plus the `path_regexp` matcher
+/// line it needs: `$N` becomes the capture `{re.<capture>.N}` of the rule's
+/// own pattern under `prefix`, and `[QSA]` keeps the request's query.
+/// Without a usable pattern the target is used as written.
+pub(super) fn front_controller_rewrite(
+    rule: &HtaccessCompatibilityRule,
+    target: &str,
+    prefix: &str,
+    capture: &str,
+) -> (Option<String>, String) {
+    let mut target = target.to_string();
+    let mut matcher_line = None;
+    if let Some(pattern) = &rule.front_controller_pattern {
+        let relative = match pattern.strip_prefix('^') {
+            Some(anchored) => anchored.to_string(),
+            None => format!(".*?{pattern}"),
+        };
+        let regexp = format!(
+            "^{}/{}",
+            regex::escape(prefix.trim_end_matches('/')),
+            relative
+        );
+        if caddy_regexp_usable(&regexp) {
+            matcher_line = Some(format!(
+                "        path_regexp {capture} {}\n",
+                caddy_token(&regexp)
+            ));
+            for digit in 0..=9 {
+                target = target.replace(&format!("${digit}"), &format!("{{re.{capture}.{digit}}}"));
+            }
+        }
+    }
+    if rule.front_controller_qsa && target.contains('?') {
+        target.push_str("&{query}");
+    }
+    (matcher_line, target)
+}
+
+/// `.htaccess` deny patterns as `handle … { respond 403 }` blocks. `host`
+/// limits them to one project domain; `prefix` is the URL path of the
+/// `.htaccess` directory on that site.
+pub(super) fn append_deny_pattern_rules(
+    content: &mut String,
+    rule: &HtaccessCompatibilityRule,
+    matcher_base: &str,
+    host: Option<&str>,
+    prefix: &str,
+) {
+    for (index, pattern) in rule.deny_patterns.iter().enumerate() {
+        let matcher = format!("{matcher_base}_{index}");
+        content.push_str(&format!("    @{matcher} {{\n"));
+        if let Some(host) = host {
+            content.push_str(&format!("        host {host}\n"));
+        }
+        content.push_str(&format!(
+            "        path_regexp {}\n",
+            caddy_token(&deny_path_regexp(prefix, pattern))
+        ));
+        if prefix == "/" && host.is_none() {
+            content.push_str(&format!("        not path {}\n", DATABASE_TOOL_PATHS));
+        }
+        content.push_str("    }\n");
+        content.push_str(&format!("    handle @{matcher} {{\n"));
+        content.push_str("        respond 403\n");
+        content.push_str("    }\n\n");
+    }
+}
+
 pub(super) fn strip_htaccess_comment(line: &str) -> String {
     line.split_once('#')
         .map(|(before, _)| before)
@@ -259,13 +559,6 @@ pub(super) fn project_prefix_from_relative_path(relative_dir: &Path) -> String {
             )
         })
         .unwrap_or_else(|| "/".to_string())
-}
-
-pub(super) fn rewrite_rule_replacement(line: &str) -> Option<String> {
-    line.split_whitespace()
-        .nth(2)
-        .map(|value| value.trim_matches(['"', '\'']).to_string())
-        .filter(|value| !value.is_empty())
 }
 
 pub(super) fn is_extensionless_php_rewrite(replacement: &str) -> bool {
@@ -434,6 +727,14 @@ pub(super) fn append_htaccess_deny_rules(
         content.push_str("        respond 403\n");
         content.push_str("    }\n\n");
     }
+    for (index, rule) in rules.iter().enumerate() {
+        if rule.deny_patterns.is_empty() {
+            continue;
+        }
+        content.push_str("    # Apache .htaccess compatibility: files the directory forbids\n");
+        let matcher = caddy_matcher_name(&rule.request_prefix, index, "DenyMatch");
+        append_deny_pattern_rules(content, rule, &matcher, None, &rule.request_prefix);
+    }
 }
 
 pub(super) fn append_htaccess_route_rules(
@@ -496,9 +797,14 @@ pub(super) fn append_htaccess_route_rules(
 
         if let Some(front_controller) = &rule.front_controller {
             let matcher = caddy_matcher_name(&rule.request_prefix, index, "Front");
+            let (capture_line, target) =
+                front_controller_rewrite(rule, front_controller, &rule.request_prefix, &matcher);
             content.push_str(&format!("    @{} {{\n", matcher));
             if let Some(path_line) = caddy_path_matcher_line(&rule.request_prefix) {
                 content.push_str(&path_line);
+            }
+            if let Some(capture_line) = capture_line {
+                content.push_str(&capture_line);
             }
             content.push_str("        not path */ *.php\n");
             content.push_str("        not file {\n");
@@ -506,10 +812,7 @@ pub(super) fn append_htaccess_route_rules(
             content.push_str("        }\n");
             content.push_str("    }\n");
             content.push_str(&format!("    handle @{} {{\n", matcher));
-            content.push_str(&format!(
-                "        rewrite * {}\n",
-                caddy_token(front_controller)
-            ));
+            content.push_str(&format!("        rewrite * {}\n", caddy_token(&target)));
             content.push_str(&format!("        php_fastcgi 127.0.0.1:{}\n", php_port));
             content.push_str("    }\n");
             content.push('\n');
@@ -625,6 +928,102 @@ mod caddy_token_tests {
         ] {
             assert_eq!(caddy_token(value), expected, "{value:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod deny_pattern_tests {
+    use super::*;
+
+    fn rule_for(htaccess: &str) -> HtaccessCompatibilityRule {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("site");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(".htaccess"), htaccess).unwrap();
+        parse_htaccess_file(temp.path(), &dir.join(".htaccess")).expect("a rule")
+    }
+
+    fn denies(rule: &HtaccessCompatibilityRule, path: &str) -> bool {
+        rule.deny_patterns.iter().any(|pattern| {
+            regex::Regex::new(&deny_path_regexp(&rule.request_prefix, pattern))
+                .unwrap()
+                .is_match(path)
+        })
+    }
+
+    #[test]
+    fn files_match_deny_protects_matching_files_only() {
+        let rule =
+            rule_for("<FilesMatch \"\\.(sql|log|bak)$\">\n    Require all denied\n</FilesMatch>\n");
+        assert!(denies(&rule, "/site/backup.sql"));
+        assert!(denies(&rule, "/site/db/dump.SQL"));
+        assert!(!denies(&rule, "/site/index.php"));
+        assert!(!denies(&rule, "/other/backup.sql"));
+        assert!(!rule.deny_all);
+    }
+
+    #[test]
+    fn files_glob_and_old_access_syntax_are_translated() {
+        let rule = rule_for("<Files \"*.ini\">\nOrder allow,deny\nDeny from all\n</Files>\n");
+        assert!(denies(&rule, "/site/config.ini"));
+        assert!(denies(&rule, "/site/conf/app.ini"));
+        assert!(!denies(&rule, "/site/config.ini.php"));
+    }
+
+    #[test]
+    fn a_local_only_exception_is_not_a_deny() {
+        let rule = rule_for(
+            "<Files status.php>\nDeny from all\nAllow from 127.0.0.1\n</Files>\nOptions -Indexes\n",
+        );
+        assert!(rule.deny_patterns.is_empty());
+    }
+
+    #[test]
+    fn forbidden_rewrite_rules_become_deny_patterns() {
+        // Grav's stock .htaccess.
+        let rule = rule_for(
+            "RewriteEngine On\nRewriteRule ^(user)/(.*)\\.(txt|md|yaml|yml|php|twig|sh|bat)$ error [F]\n",
+        );
+        assert!(denies(&rule, "/site/user/accounts/admin.yaml"));
+        assert!(!denies(&rule, "/site/user/pages/image.png"));
+        assert!(!denies(&rule, "/site/theme/user/x.yaml"));
+    }
+
+    #[test]
+    fn a_conditional_forbidden_rule_is_not_translated() {
+        let rule = rule_for(
+            "RewriteCond %{HTTP_USER_AGENT} bot\nRewriteRule .* - [F]\nOptions -Indexes\n",
+        );
+        assert!(rule.deny_patterns.is_empty());
+    }
+
+    #[test]
+    fn patterns_caddy_cannot_read_are_dropped() {
+        let rule = rule_for(
+            "<FilesMatch \"^x{2}$\">\nRequire all denied\n</FilesMatch>\nRewriteRule ^(?!keep) - [F]\nOptions -Indexes\n",
+        );
+        assert!(rule.deny_patterns.is_empty());
+    }
+
+    #[test]
+    fn front_controller_backreferences_and_qsa_are_captured() {
+        let rule = rule_for(
+            "RewriteCond %{REQUEST_FILENAME} !-f\nRewriteRule ^(.*)$ index.php?url=$1 [QSA,L]\n",
+        );
+        let target = rule.front_controller.clone().unwrap();
+        let (line, rewritten) = front_controller_rewrite(&rule, &target, "/site", "fc");
+        assert_eq!(rewritten, "/site/index.php?url={re.fc.1}&{query}");
+        let line = line.expect("a capture matcher");
+        assert!(line.contains("path_regexp fc ^/site/(.*)$"), "{line}");
+    }
+
+    #[test]
+    fn a_plain_front_controller_needs_no_capture() {
+        let rule = rule_for("RewriteRule ^ index.php [L]\n");
+        let target = rule.front_controller.clone().unwrap();
+        let (line, rewritten) = front_controller_rewrite(&rule, &target, "/site", "fc");
+        assert!(line.is_none());
+        assert_eq!(rewritten, "/site/index.php");
     }
 }
 

@@ -50,8 +50,24 @@ pub fn find_extension(ext_dir: &Path) -> Option<PathBuf> {
                     })
         })
         .collect();
-    found.sort();
+    // By version, not by name: as strings `xdebug-3.10` sorts before `3.4`.
+    found.sort_by_key(|path| file_version(path));
     found.pop()
+}
+
+/// `[3, 4, 5]` from `php_xdebug-3.4.5-8.4-ts-vs17-x86_64.dll`.
+fn file_version(path: &Path) -> Vec<u64> {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .and_then(|name| {
+            name.split('-').nth(1).map(|version| {
+                version
+                    .split('.')
+                    .map_while(|part| part.parse().ok())
+                    .collect()
+            })
+        })
+        .unwrap_or_default()
 }
 
 /// php.ini lines for Xdebug, or nothing when it is off or missing.
@@ -110,16 +126,10 @@ pub async fn set_enabled(app: &tauri::AppHandle, enabled: bool) -> Result<Xdebug
             .unwrap_or_else(|| "Xdebug is not available for this PHP.".to_string()));
     }
     AppSettings::update(|settings| settings.xdebug.enabled = enabled)?;
-    let _ = crate::process::runner::run_with_manager(app, |manager| {
-        manager.update_health();
-        if manager
-            .status(crate::process::ServiceType::PhpFpm)
-            .is_running()
-        {
-            let _ = manager.restart(crate::process::ServiceType::PhpFpm);
-        }
-    })
-    .await;
+    // Same path as the extension switches: restart a running PHP (or refresh
+    // php.ini) and report a failure instead of claiming success while PHP-FPM
+    // is down (for example an Xdebug build that does not match this PHP).
+    crate::php_settings::apply(app).await?;
     tauri::async_runtime::spawn_blocking(status)
         .await
         .map_err(|e| format!("Xdebug task failed: {e}"))
@@ -140,6 +150,22 @@ pub async fn set_xdebug(enabled: bool, app: tauri::AppHandle) -> Result<XdebugSt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_newest_downloaded_xdebug_wins_by_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let (older, newer) = if cfg!(windows) {
+            (
+                "php_xdebug-3.4.5-8.4-nts-vs17-x86_64.dll",
+                "php_xdebug-3.10.0-8.4-nts-vs17-x86_64.dll",
+            )
+        } else {
+            ("xdebug-3.4.5.so", "xdebug-3.10.0.so")
+        };
+        std::fs::write(dir.path().join(older), "").unwrap();
+        std::fs::write(dir.path().join(newer), "").unwrap();
+        assert_eq!(find_extension(dir.path()), Some(dir.path().join(newer)));
+    }
 
     #[test]
     fn finds_the_short_or_downloaded_name() {

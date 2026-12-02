@@ -4,7 +4,9 @@ use super::runtime::{downloader_for, progress_emitter};
 use crate::config::AppSettings;
 use crate::process::runner::run_with_manager;
 use crate::process::{ServiceState, ServiceType};
-use crate::runtime::downloader::{is_database_tool_installed, is_selected_database_installed};
+use crate::runtime::downloader::{
+    installed_database_matches, is_database_tool_installed, is_selected_database_installed,
+};
 use crate::runtime::packages::PackageSelection;
 use tauri::AppHandle;
 
@@ -23,8 +25,11 @@ pub(super) async fn ensure_selected_database_tool_installed(
     let postgresql = selection.is_postgresql();
     let downloader = downloader_for(selection.clone());
     let runtime_dir = downloader.get_runtime_dir()?;
+    // The release line counts too: choosing MySQL 8.4 while 9.7 is installed
+    // used to be "already installed" and never downloaded.
     if is_database_tool_installed(&runtime_dir, tool_id)
         && is_selected_database_installed(&runtime_dir, postgresql)
+        && installed_database_matches(&runtime_dir, selection)
     {
         return Ok(());
     }
@@ -145,6 +150,21 @@ mod tests {
 
         fs::write(temp.path().join("postgresql_installed.txt"), "version=17").unwrap();
         assert!(is_selected_database_installed(temp.path(), true));
+    }
+
+    #[test]
+    fn the_installed_release_line_must_match_the_selection() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut selection = PackageSelection {
+            mysql: "mysql-9.7".to_string(),
+            ..PackageSelection::default()
+        };
+        // No marker: an older layout, accepted as installed.
+        assert!(installed_database_matches(temp.path(), &selection));
+        fs::write(temp.path().join("mysql_installed.txt"), "version=9.7.4").unwrap();
+        assert!(installed_database_matches(temp.path(), &selection));
+        selection.mysql = "mysql-8.4".to_string();
+        assert!(!installed_database_matches(temp.path(), &selection));
     }
 
     #[test]

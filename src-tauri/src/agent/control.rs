@@ -161,8 +161,8 @@ pub(super) async fn update_settings(app: &AppHandle, args: &Value) -> Result<Val
     if !changed {
         return Ok(json!({ "changed": false, "settings": settings_json() }));
     }
-    let warnings = settings
-        .validate()
+    let warnings = crate::commands::settings::validate_with_running_services(settings.clone(), app)
+        .await
         .map_err(|errors| format!("Not saved: {}", errors.join("; ")))?;
     let outcome = crate::commands::settings::save_settings(settings, app.clone()).await;
     emit_activity(app, "update_settings", None, Some("Settings"), &outcome);

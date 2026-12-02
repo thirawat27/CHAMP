@@ -6,6 +6,8 @@ export const METRICS_REFRESH_INTERVAL_MS = 2500;
 export const UPDATE_CHECK_DELAY_MS = 4000;
 /** The tray keeps CHAMP running for weeks; autoCheck still limits it to once a day. */
 export const UPDATE_RECHECK_INTERVAL_MS = 60 * 60 * 1000;
+/** Minimum time between automatic update checks. */
+export const AUTO_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 export const TOAST_DISMISS_MS = 4200;
 export const SETTINGS_CLOSE_DELAY_MS = 700;

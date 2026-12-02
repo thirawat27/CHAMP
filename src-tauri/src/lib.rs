@@ -6,6 +6,7 @@ mod commands;
 mod config;
 mod constants;
 mod doctor;
+mod download;
 mod envprofile;
 mod fs_util;
 mod logs;
@@ -152,6 +153,7 @@ pub fn run() {
             commands::folders::open_project_terminal,
             commands::runtime::reset_installation,
             commands::services::prepare_for_update,
+            commands::services::resume_after_failed_update,
             // AI agent connector (MCP)
             agent::get_agent_connector_status,
             agent::configure_agent_connector,
@@ -183,9 +185,24 @@ pub fn run() {
             doctor::download_log_doctor_model,
             doctor::remove_log_doctor_model,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Cmd+Q, the app menu's Quit, or any other exit request: stop the
+            // services first, as the tray's Quit does. Without this they kept
+            // running after quit on macOS and Linux, where no job object ties
+            // them to CHAMP. `quit_app` exits once that is done.
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                if !SHUTDOWN_DONE.load(Ordering::SeqCst) {
+                    api.prevent_exit();
+                    quit_app(app);
+                }
+            }
+        });
 }
+
+/// Set once services are stopped, so the final `app.exit` is let through.
+static SHUTDOWN_DONE: AtomicBool = AtomicBool::new(false);
 
 #[cfg(debug_assertions)]
 fn build_debug_menu(app: &tauri::App) -> tauri::Result<()> {
@@ -308,6 +325,7 @@ fn quit_app(app: &AppHandle) {
         let _ = tunnel::stop_https_tunnel();
         let _ = process::runner::run_with_manager(&app, |manager| manager.stop_all()).await;
         addons::stop_all().await;
+        SHUTDOWN_DONE.store(true, Ordering::SeqCst);
         app.exit(0);
     });
 }

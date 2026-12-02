@@ -1,17 +1,80 @@
 //! Caddyfile generation.
 
 use super::htaccess::{
-    append_htaccess_deny_rules, append_htaccess_error_rules, append_htaccess_no_browse_rules,
-    append_htaccess_route_rules, caddy_matcher_name, caddy_path_matcher_line, caddy_token,
-    discover_htaccess_rules, HtaccessCompatibilityRule,
+    append_deny_pattern_rules, append_htaccess_deny_rules, append_htaccess_error_rules,
+    append_htaccess_no_browse_rules, append_htaccess_route_rules, caddy_matcher_name,
+    caddy_path_matcher_line, caddy_token, discover_htaccess_rules, front_controller_rewrite,
+    HtaccessCompatibilityRule,
 };
 use crate::runtime::locator::RuntimePaths;
-use std::fs::File;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Every URL path that reaches the database tools.
 pub(super) const DATABASE_TOOL_PATHS: &str = "/adminer /adminer/* /phpmyadmin /phpmyadmin/*";
+
+/// `<folder>.localhost` names, captured as `{re.project.1}`. Only plain DNS
+/// labels match (see `crate::projects::domain_label`), so the name can never
+/// carry a path separator or `..` into the folder lookup. No `{n,m}` counts:
+/// braces in a Caddyfile token read as placeholders.
+pub(super) const PROJECT_HOST_REGEXP: &str = "(?i)^([a-z0-9]([a-z0-9-]*[a-z0-9])?)[.]localhost$";
+
+/// The `try_files` order for a domain site.
+///
+/// Directory indexes come before the directory itself: php_fastcgi's default
+/// order sends `/` straight to PHP, which fails with "No input file
+/// specified" for a site that only has `index.html`. `{path}.php` maps
+/// extensionless URLs (`/view/index` → `/view/index.php`), as the path site
+/// does.
+pub(super) const DOMAIN_TRY_FILES: &str =
+    "{path}/index.php {path}/index.html {path}/index.htm {path} {path}.php";
+
+/// A data-folder path as Caddy will see it (forward slashes). Paths go into
+/// double-quoted tokens, where `"` ends the token and `{…}` is read as a
+/// placeholder (a portable folder like `D:\Tools {x}\CHAMP` would serve the
+/// wrong root), so such a path is refused with a clear message instead.
+fn caddy_path(path: &Path, what: &str) -> Result<String, String> {
+    let value = path
+        .to_str()
+        .ok_or_else(|| format!("Invalid {what} path"))?
+        .replace('\\', "/");
+    if value.contains(['"', '{', '}']) {
+        return Err(format!(
+            "The {what} folder path ({value}) contains \", {{ or }}, which the web server cannot use. Move the CHAMP data folder to a path without these characters."
+        ));
+    }
+    Ok(value)
+}
+
+/// Matching any "/." path segment also covers .htaccess, .htpasswd, .env,
+/// .git, and Windows trailing-dot spellings, for PHP as well as static files.
+fn append_dotfile_gate(content: &mut String) {
+    content.push_str("    # Never serve dotfiles (.env, .git, .htaccess, ...)\n");
+    content.push_str("    @dotfiles {\n");
+    content.push_str("        path */.*\n");
+    content.push_str("        not path */.well-known/*\n");
+    content.push_str("    }\n");
+    content.push_str("    handle @dotfiles {\n");
+    content.push_str("        respond 404\n");
+    content.push_str("    }\n\n");
+}
+
+/// Access log, compression, and security headers; closes the site block.
+fn append_site_footer(content: &mut String, log_file: &str) {
+    content.push_str("    # Logging\n");
+    content.push_str("    log {\n");
+    content.push_str(&format!("        output file \"{}\"\n", log_file));
+    content.push_str("        format json\n");
+    content.push_str("    }\n\n");
+    content.push_str("    # Encode responses\n");
+    content.push_str("    encode gzip\n\n");
+    content.push_str("    # Security headers\n");
+    content.push_str("    header {\n");
+    content.push_str("        X-Content-Type-Options nosniff\n");
+    content.push_str("        X-Frame-Options SAMEORIGIN\n");
+    content.push_str("        Referrer-Policy no-referrer\n");
+    content.push_str("    }\n");
+    content.push_str("}\n");
+}
 
 /// Rules that refuse a request outright. Caddy runs `handle` blocks in the order
 /// they are written and before `handle_path`, `respond`, and `file_server`, so
@@ -36,67 +99,69 @@ fn append_access_gates(content: &mut String, htaccess_rules: &[HtaccessCompatibi
     content.push_str("        respond 403\n");
     content.push_str("    }\n\n");
 
-    // Matching any "/." path segment also covers .htaccess, .htpasswd, .env,
-    // .git, and Windows trailing-dot spellings, for PHP as well as static files.
-    content.push_str("    # Never serve dotfiles (.env, .git, .htaccess, ...)\n");
-    content.push_str("    @dotfiles {\n");
-    content.push_str("        path */.*\n");
-    content.push_str("        not path */.well-known/*\n");
-    content.push_str("    }\n");
-    content.push_str("    handle @dotfiles {\n");
-    content.push_str("        respond 404\n");
-    content.push_str("    }\n\n");
-
+    append_dotfile_gate(content);
     append_htaccess_deny_rules(content, htaccess_rules);
 }
 
-/// `<folder>.localhost` names, captured as `{re.project.1}`. Only plain DNS
-/// labels match (see `crate::projects::domain_label`), so the name can never
-/// carry a path separator or `..` into the folder lookup. No `{n,m}` counts:
-/// braces in a Caddyfile token read as placeholders.
-pub(super) const PROJECT_HOST_REGEXP: &str = "(?i)^([a-z0-9]([a-z0-9-]*[a-z0-9])?)[.]localhost$";
-
-/// `.htaccess` "Deny from all" rules, rewritten for the domain site, where a
-/// project's URLs start at `/` (or at `/` inside `public/`).
-fn append_domain_deny_rules(content: &mut String, rules: &[HtaccessCompatibilityRule]) {
-    for (index, rule) in rules.iter().enumerate().filter(|(_, rule)| rule.deny_all) {
-        let host = if rule.project_prefix == "/" {
-            // A deny at the projects root covers every project.
-            None
-        } else {
-            match crate::projects::domain_label(rule.project_prefix.trim_start_matches('/')) {
-                Some(label) => Some(format!("{label}.localhost")),
-                None => continue, // no domain for this folder
-            }
-        };
-        let relative = rule
-            .request_prefix
-            .strip_prefix(rule.project_prefix.trim_end_matches('/'))
-            .unwrap_or("")
-            .to_string();
-        let mut prefixes = vec![relative.clone()];
-        if let Some(inside_public) =
-            relative.strip_prefix(&format!("/{}", crate::projects::PUBLIC_DIR))
-        {
-            if inside_public.is_empty() || inside_public.starts_with('/') {
-                prefixes.push(inside_public.to_string());
-            }
+/// Where a rule applies on the domain site: the host (`None` for a rule at
+/// the projects root, which covers every project) and the URL prefixes of its
+/// directory there (`""` is the site root). A directory inside `public/` is
+/// reachable both with and without the `/public` segment, since the domain
+/// serves `public/` when it has an index. `None` when the folder has no domain.
+fn domain_scopes(rule: &HtaccessCompatibilityRule) -> Option<(Option<String>, Vec<String>)> {
+    let host = if rule.project_prefix == "/" {
+        None
+    } else {
+        let label = crate::projects::domain_label(rule.project_prefix.trim_start_matches('/'))?;
+        Some(format!("{label}.localhost"))
+    };
+    let relative = rule
+        .request_prefix
+        .strip_prefix(rule.project_prefix.trim_end_matches('/'))
+        .unwrap_or("")
+        .to_string();
+    let mut prefixes = vec![relative.clone()];
+    if let Some(inside_public) = relative.strip_prefix(&format!("/{}", crate::projects::PUBLIC_DIR))
+    {
+        if inside_public.is_empty() || inside_public.starts_with('/') {
+            prefixes.push(inside_public.to_string());
         }
+    }
+    Some((host, prefixes))
+}
+
+/// `.htaccess` deny rules ("Deny from all" and forbidden files), rewritten for
+/// the domain site, where a project's URLs start at `/` (or at `/` inside
+/// `public/`).
+fn append_domain_deny_rules(content: &mut String, rules: &[HtaccessCompatibilityRule]) {
+    for (index, rule) in rules.iter().enumerate() {
+        if !rule.deny_all && rule.deny_patterns.is_empty() {
+            continue;
+        }
+        let Some((host, prefixes)) = domain_scopes(rule) else {
+            continue; // no domain for this folder
+        };
         for (variant, prefix) in prefixes.iter().enumerate() {
+            let site_prefix = if prefix.is_empty() { "/" } else { prefix };
+            let matcher_index = index * 2 + variant;
+            if rule.deny_all {
+                let matcher = caddy_matcher_name(&rule.request_prefix, matcher_index, "DomainDeny");
+                content.push_str(&format!("    @{} {{\n", matcher));
+                if let Some(host) = &host {
+                    content.push_str(&format!("        host {}\n", host));
+                }
+                match caddy_path_matcher_line(site_prefix) {
+                    Some(path_line) => content.push_str(&path_line),
+                    None => content.push_str("        path /*\n"),
+                }
+                content.push_str("    }\n");
+                content.push_str(&format!("    handle @{} {{\n", matcher));
+                content.push_str("        respond 403\n");
+                content.push_str("    }\n\n");
+            }
             let matcher =
-                caddy_matcher_name(&rule.request_prefix, index * 2 + variant, "DomainDeny");
-            content.push_str(&format!("    @{} {{\n", matcher));
-            if let Some(host) = &host {
-                content.push_str(&format!("        host {}\n", host));
-            }
-            match caddy_path_matcher_line(if prefix.is_empty() { "/" } else { prefix }) {
-                Some(path_line) => content.push_str(&path_line),
-                None => content.push_str("        path /*\n"),
-            }
-            content.push_str("    }\n");
-            content.push_str(&format!("    handle @{} {{\n", matcher));
-            content.push_str("        respond 403\n");
-            content.push_str("    }\n\n");
+                caddy_matcher_name(&rule.request_prefix, matcher_index, "DomainDenyMatch");
+            append_deny_pattern_rules(content, rule, &matcher, host.as_deref(), site_prefix);
         }
     }
 }
@@ -162,10 +227,14 @@ fn append_domain_route_rules(
             )
         };
         let matcher = caddy_matcher_name(&rule.request_prefix, index, "DomainFront");
+        let (capture_line, target) = front_controller_rewrite(rule, &target, &relative, &matcher);
         content.push_str(&format!("    @{} {{\n", matcher));
         content.push_str(&format!("        host {label}.localhost\n"));
         if let Some(path_line) = caddy_path_matcher_line(&relative) {
             content.push_str(&path_line);
+        }
+        if let Some(capture_line) = capture_line {
+            content.push_str(&capture_line);
         }
         content.push_str("        not path */ *.php\n");
         content.push_str("        not file {\n");
@@ -180,16 +249,6 @@ fn append_domain_route_rules(
         content.push_str("    }\n\n");
     }
 }
-
-/// The `try_files` order for a domain site.
-///
-/// Directory indexes come before the directory itself: php_fastcgi's default
-/// order sends `/` straight to PHP, which fails with "No input file
-/// specified" for a site that only has `index.html`. `{path}.php` maps
-/// extensionless URLs (`/view/index` → `/view/index.php`), as the path site
-/// does.
-pub(super) const DOMAIN_TRY_FILES: &str =
-    "{path}/index.php {path}/index.html {path}/index.htm {path} {path}.php";
 
 /// PHP for a domain site; see [`DOMAIN_TRY_FILES`].
 ///
@@ -239,14 +298,7 @@ fn append_project_domains_site(
     content.push_str("# this machine, so no hosts file and no administrator rights are needed)\n");
     content.push_str(&format!("{address} {{\n"));
     content.push_str("    bind 127.0.0.1\n\n");
-    content.push_str("    # Never serve dotfiles (.env, .git, .htaccess, ...)\n");
-    content.push_str("    @dotfiles {\n");
-    content.push_str("        path */.*\n");
-    content.push_str("        not path */.well-known/*\n");
-    content.push_str("    }\n");
-    content.push_str("    handle @dotfiles {\n");
-    content.push_str("        respond 404\n");
-    content.push_str("    }\n\n");
+    append_dotfile_gate(content);
     append_domain_deny_rules(content, htaccess_rules);
     append_domain_route_rules(content, htaccess_rules, projects, projects_dir, php_port);
     content.push_str(&format!(
@@ -282,83 +334,27 @@ fn append_project_domains_site(
     content
         .push_str("        respond \"Use a project folder name: http://<folder>.localhost\" 404\n");
     content.push_str("    }\n\n");
-    content.push_str("    log {\n");
-    content.push_str(&format!("        output file \"{}\"\n", log_file));
-    content.push_str("        format json\n");
-    content.push_str("    }\n");
-    content.push_str("    encode gzip\n");
-    content.push_str("    header {\n");
-    content.push_str("        X-Content-Type-Options nosniff\n");
-    content.push_str("        X-Frame-Options SAMEORIGIN\n");
-    content.push_str("        Referrer-Policy no-referrer\n");
-    content.push_str("    }\n");
-    content.push_str("}\n");
+    append_site_footer(content, log_file);
 }
 
-/// Generate a basic Caddyfile
-pub(super) fn generate_caddyfile(
-    path: &PathBuf,
-    paths: &RuntimePaths,
-    port: u16,
-    php_port: u16,
-    welcome_dir: &Path,
-    project_domains: bool,
-    domain_port80: bool,
-) -> Result<(), String> {
-    let welcome = welcome_dir
-        .to_str()
-        .ok_or("Invalid welcome page path")?
-        .replace('\\', "/");
-    // Convert paths to use forward slashes for Caddyfile (cross-platform compatibility)
-    let projects = paths
-        .projects_dir
-        .to_str()
-        .ok_or("Invalid project path")?
-        .replace('\\', "/");
-    let log_file = paths
-        .logs_dir
-        .join("caddy-access.log")
-        .to_str()
-        .ok_or("Invalid log path")?
-        .replace('\\', "/");
-    let adminer = paths
-        .adminer
-        .to_str()
-        .ok_or("Invalid Adminer path")?
-        .replace('\\', "/");
-    let htaccess_rules = discover_htaccess_rules(&paths.projects_dir);
-
-    // Build the Caddyfile content
-    let mut content = String::new();
-    content.push_str("{\n");
-    content.push_str("    admin off\n");
-    content.push_str("}\n\n");
-    content.push_str(&format!(":{} {{\n", port));
-    // Local development only. HTTPS Preview reaches this through 127.0.0.1 too.
-    content.push_str("    bind 127.0.0.1\n\n");
-    append_access_gates(&mut content, &htaccess_rules);
+/// phpMyAdmin and Adminer. Only one database tool is installed at a time, into
+/// `paths.adminer`; both routes intentionally point at that directory. (R-16)
+fn append_database_tool_routes(content: &mut String, tool_dir: &str, php_port: u16) {
     content.push_str("    # Database tools - must come before project root directives\n");
     content.push_str("    redir /adminer /adminer/\n");
-    content.push_str("    redir /phpmyadmin /phpmyadmin/\n");
-    content.push('\n');
-    content.push_str("    handle_path /adminer/* {\n");
-    content.push_str(&format!("        root * \"{}\"\n", adminer));
-    content.push_str(&format!("        php_fastcgi 127.0.0.1:{}\n", php_port));
-    content.push_str("        file_server\n");
-    content.push_str("    }\n");
-    content.push('\n');
-    // NOTE: Only one database tool (phpMyAdmin OR Adminer) is installed at a time,
-    // into paths.adminer. Both routes intentionally point at that single directory. (R-16)
-    content.push_str("    handle_path /phpmyadmin/* {\n");
-    content.push_str(&format!("        root * \"{}\"\n", adminer));
-    content.push_str(&format!("        php_fastcgi 127.0.0.1:{}\n", php_port));
-    content.push_str("        file_server\n");
-    content.push_str("    }\n");
-    content.push('\n');
-    content.push_str("    # Root directory for serving files (default project root)\n");
-    content.push_str(&format!("    root * \"{}\"\n", projects));
-    content.push('\n');
-    append_htaccess_route_rules(&mut content, &htaccess_rules, php_port);
+    content.push_str("    redir /phpmyadmin /phpmyadmin/\n\n");
+    for route in ["/adminer/*", "/phpmyadmin/*"] {
+        content.push_str(&format!("    handle_path {route} {{\n"));
+        content.push_str(&format!("        root * \"{}\"\n", tool_dir));
+        content.push_str(&format!("        php_fastcgi 127.0.0.1:{}\n", php_port));
+        content.push_str("        file_server\n");
+        content.push_str("    }\n\n");
+    }
+}
+
+/// Extensionless URLs, existing `.php` files, and `index.php` directory
+/// indexes on the path site. PHP runs only when the script exists.
+fn append_path_site_php(content: &mut String, php_port: u16) {
     content.push_str("    # Apache .htaccess compatibility: extensionless PHP rewrites\n");
     content.push_str("    @phpExtensionless {\n");
     content.push_str("        not path */\n");
@@ -370,8 +366,7 @@ pub(super) fn generate_caddyfile(
     content.push_str("    handle @phpExtensionless {\n");
     content.push_str("        rewrite * {file_match.relative}\n");
     content.push_str(&format!("        php_fastcgi 127.0.0.1:{}\n", php_port));
-    content.push_str("    }\n");
-    content.push('\n');
+    content.push_str("    }\n\n");
     content.push_str("    # Execute PHP files only when the target script exists\n");
     content.push_str("    @phpFile {\n");
     content.push_str("        path *.php\n");
@@ -379,8 +374,7 @@ pub(super) fn generate_caddyfile(
     content.push_str("    }\n");
     content.push_str("    handle @phpFile {\n");
     content.push_str(&format!("        php_fastcgi 127.0.0.1:{}\n", php_port));
-    content.push_str("    }\n");
-    content.push('\n');
+    content.push_str("    }\n\n");
     content.push_str("    # Execute directory indexes only when index.php exists\n");
     content.push_str("    @phpIndex {\n");
     content.push_str("        file {\n");
@@ -390,11 +384,13 @@ pub(super) fn generate_caddyfile(
     content.push_str("    handle @phpIndex {\n");
     content.push_str("        rewrite * {file_match.relative}\n");
     content.push_str(&format!("        php_fastcgi 127.0.0.1:{}\n", php_port));
-    content.push_str("    }\n");
-    content.push('\n');
-    // Landing page at "/" while the projects folder has no index of its own.
-    // Checked per request, so dropping an index.html in the folder takes over
-    // immediately without restarting Caddy.
+    content.push_str("    }\n\n");
+}
+
+/// Landing page at "/" while the projects folder has no index of its own.
+/// Checked per request, so dropping an index.html in the folder takes over
+/// immediately without restarting Caddy.
+fn append_welcome_route(content: &mut String, welcome: &str) {
     content.push_str("    # CHAMP landing page when the projects root has no index file\n");
     content.push_str("    @champWelcome {\n");
     content.push_str("        path /\n");
@@ -407,33 +403,49 @@ pub(super) fn generate_caddyfile(
     content.push_str("        header Cache-Control \"no-store\"\n");
     content.push_str("        rewrite * /index.html\n");
     content.push_str("        file_server\n");
-    content.push_str("    }\n");
-    content.push('\n');
+    content.push_str("    }\n\n");
+}
+
+/// Generate the Caddyfile: the path site on `port`, plus the project domains
+/// site when enabled.
+pub(super) fn generate_caddyfile(
+    path: &Path,
+    paths: &RuntimePaths,
+    port: u16,
+    php_port: u16,
+    welcome_dir: &Path,
+    project_domains: bool,
+    domain_port80: bool,
+) -> Result<(), String> {
+    let welcome = caddy_path(welcome_dir, "welcome page")?;
+    let projects = caddy_path(&paths.projects_dir, "projects")?;
+    let log_file = caddy_path(&paths.logs_dir.join("caddy-access.log"), "log")?;
+    let database_tool = caddy_path(&paths.adminer, "database tool")?;
+    let htaccess_rules = discover_htaccess_rules(&paths.projects_dir);
+
+    let mut content = String::new();
+    content.push_str("{\n");
+    content.push_str("    admin off\n");
+    content.push_str("}\n\n");
+    content.push_str(&format!(":{} {{\n", port));
+    // Local development only. HTTPS Preview reaches this through 127.0.0.1 too.
+    content.push_str("    bind 127.0.0.1\n\n");
+    append_access_gates(&mut content, &htaccess_rules);
+    append_database_tool_routes(&mut content, &database_tool, php_port);
+    content.push_str("    # Root directory for serving files (default project root)\n");
+    content.push_str(&format!("    root * \"{}\"\n\n", projects));
+    append_htaccess_route_rules(&mut content, &htaccess_rules, php_port);
+    append_path_site_php(&mut content, php_port);
+    append_welcome_route(&mut content, &welcome);
     append_htaccess_no_browse_rules(&mut content, &htaccess_rules);
     // S-03: Directory browsing is disabled. Listing the whole projects tree has
     // little value as a default and is a real exposure if the site is ever
     // fronted by the HTTPS Preview / tunnel feature.
     content
         .push_str("    # File server for project files (directory browsing disabled for safety)\n");
-    content.push_str("    file_server\n");
-    content.push('\n');
+    content.push_str("    file_server\n\n");
     append_htaccess_error_rules(&mut content, &htaccess_rules, php_port);
-    content.push_str("    # Logging\n");
-    content.push_str("    log {\n");
-    content.push_str(&format!("        output file \"{}\"\n", log_file));
-    content.push_str("        format json\n");
-    content.push_str("    }\n");
-    content.push('\n');
-    content.push_str("    # Encode responses\n");
-    content.push_str("    encode gzip\n");
-    content.push('\n');
-    content.push_str("    # Security headers\n");
-    content.push_str("    header {\n");
-    content.push_str("        X-Content-Type-Options nosniff\n");
-    content.push_str("        X-Frame-Options SAMEORIGIN\n");
-    content.push_str("        Referrer-Policy no-referrer\n");
-    content.push_str("    }\n");
-    content.push_str("}\n");
+    append_site_footer(&mut content, &log_file);
 
     // Settings → General → Project domains.
     if project_domains {
@@ -454,9 +466,6 @@ pub(super) fn generate_caddyfile(
         );
     }
 
-    let mut file = File::create(path).map_err(|e| format!("Failed to create Caddyfile: {}", e))?;
-    file.write_all(content.as_bytes())
-        .map_err(|e| format!("Failed to write Caddyfile: {}", e))?;
-
-    Ok(())
+    crate::fs_util::atomic_write(path, content)
+        .map_err(|e| format!("Failed to write Caddyfile: {}", e))
 }

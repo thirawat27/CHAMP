@@ -57,10 +57,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     id: "start",
     icon: Rocket,
     title: l("เริ่มต้นใช้งาน", "Getting started"),
-    summary: l(
-      "CHAMP คืออะไร และติดตั้งครั้งแรกอย่างไร",
-      "What CHAMP is and how the first setup works"
-    ),
+    summary: l("CHAMP คืออะไร และติดตั้งครั้งแรกอย่างไร", "What CHAMP is and how the first setup works"),
     blocks: [
       {
         kind: "p",
@@ -121,10 +118,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         head: [l("ไฟสถานะ", "Status light"), l("ความหมาย", "Meaning")],
         rows: [
           [l("เขียว", "Green"), l("ทำงานอยู่", "Running")],
-          [
-            l("เหลืองกะพริบ", "Blinking amber"),
-            l("กำลังเริ่มหรือกำลังหยุด", "Starting or stopping"),
-          ],
+          [l("เหลืองกะพริบ", "Blinking amber"), l("กำลังเริ่มหรือกำลังหยุด", "Starting or stopping")],
           [
             l("แดง", "Red"),
             l("เกิดข้อผิดพลาด กด วิเคราะห์ เพื่อดูสาเหตุ", "Error; press Diagnose to see why"),
@@ -227,8 +221,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: "p",
         text: l(
-          "CHAMP แปลงกฎ .htaccess ที่ใช้บ่อย (rewrite ไป index.php, DirectoryIndex, ErrorDocument, URL ไม่มี .php) เป็นกฎของ Caddy ให้อัตโนมัติ เฟรมเวิร์กส่วนใหญ่จึงใช้ได้ทันที",
-          "CHAMP converts common .htaccess rules (front-controller rewrites to index.php, DirectoryIndex, ErrorDocument, extensionless .php URLs) into Caddy rules, so most frameworks work as they are."
+          "CHAMP แปลงกฎ .htaccess ที่ใช้บ่อย (rewrite ไป index.php รวม $1 และ [QSA], DirectoryIndex, ErrorDocument, URL ไม่มี .php, Deny from all, ไฟล์ที่ห้ามใน <Files>/<FilesMatch> และ RewriteRule [F]) เป็นกฎของ Caddy ให้อัตโนมัติ เฟรมเวิร์กส่วนใหญ่จึงใช้ได้ทันที เมื่อแก้หรือเพิ่ม .htaccess เว็บเซิร์ฟเวอร์จะโหลดกฎใหม่เองภายในไม่กี่วินาที",
+          "CHAMP converts common .htaccess rules (front-controller rewrites to index.php including $1 and [QSA], DirectoryIndex, ErrorDocument, extensionless .php URLs, Deny from all, files forbidden in <Files>/<FilesMatch>, and RewriteRule [F]) into Caddy rules, so most frameworks work as they are. When an .htaccess is added or changed, the web server reloads its rules by itself within seconds."
         ),
       },
       {
@@ -422,10 +416,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     id: "https",
     icon: ShieldCheck,
     title: l("HTTPS Preview", "HTTPS Preview"),
-    summary: l(
-      "ลิงก์ HTTPS สาธารณะชั่วคราวสำหรับทดสอบ",
-      "A temporary public HTTPS link for testing"
-    ),
+    summary: l("ลิงก์ HTTPS สาธารณะชั่วคราวสำหรับทดสอบ", "A temporary public HTTPS link for testing"),
     blocks: [
       {
         kind: "p",
@@ -506,11 +497,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         kind: "table",
-        head: [
-          l("บริการ", "Service"),
-          l("ใช้ทำอะไร", "Use it for"),
-          l("พอร์ตเริ่มต้น", "Default port"),
-        ],
+        head: [l("บริการ", "Service"), l("ใช้ทำอะไร", "Use it for"), l("พอร์ตเริ่มต้น", "Default port")],
         rows: [
           ["Redis", l("แคช คิว (queue) และเซสชัน", "Cache, queues, and sessions"), "6379"],
           [
@@ -532,8 +519,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           [
             "Centrifugo",
             l(
-              "เรียลไทม์ผ่าน WebSocket (แจ้งเตือนสด แชต) โหมดพัฒนาไม่ต้องใช้ token มีหน้าผู้ดูแลบนเว็บ",
-              "Realtime over WebSocket (live updates, chat); development mode needs no tokens, with an admin web UI"
+              "เรียลไทม์ผ่าน WebSocket (แจ้งเตือนสด แชต) โหมดพัฒนาไม่ต้องใช้ token รับการเชื่อมต่อจากหน้าเว็บบน localhost และ *.localhost เท่านั้น มีหน้าผู้ดูแลบนเว็บ",
+              "Realtime over WebSocket (live updates, chat); development mode needs no tokens and accepts pages on localhost and *.localhost only, with an admin web UI"
             ),
             "8000",
           ],
@@ -614,10 +601,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     id: "doctor",
     icon: Stethoscope,
     title: l("Log Doctor", "Log Doctor"),
-    summary: l(
-      "บอกสาเหตุที่บริการล้ม พร้อมวิธีแก้",
-      "Explains why a service failed and how to fix it"
-    ),
+    summary: l("บอกสาเหตุที่บริการล้ม พร้อมวิธีแก้", "Explains why a service failed and how to fix it"),
     blocks: [
       {
         kind: "p",
@@ -735,10 +719,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             "list_tables / describe_table",
             l("ดูตารางและคอลัมน์ (อ่านอย่างเดียว)", "Tables and columns (read-only)"),
           ],
-          [
-            "get_addons / read_addon_log",
-            l("สถานะและ log ของบริการเสริม", "Add-on status and logs"),
-          ],
+          ["get_addons / read_addon_log", l("สถานะและ log ของบริการเสริม", "Add-on status and logs")],
           [
             "list_mail / read_mail",
             l(
@@ -776,10 +757,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
           ],
           ["read_logs", l("อ่าน log ล่าสุดของบริการ", "Recent log lines of a service")],
           ["diagnose_service", l("รัน Log Doctor", "Run Log Doctor")],
-          [
-            "list_databases",
-            l("รายชื่อฐานข้อมูลบน MySQL/PostgreSQL", "Databases on MySQL/PostgreSQL"),
-          ],
+          ["list_databases", l("รายชื่อฐานข้อมูลบน MySQL/PostgreSQL", "Databases on MySQL/PostgreSQL")],
           [
             "get_https_preview",
             l("สถานะและ URL ของ HTTPS Preview", "HTTPS Preview status and URL"),
@@ -953,10 +931,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     id: "folders",
     icon: FolderTree,
     title: l("โฟลเดอร์ข้อมูลและโหมดพกพา", "Data folders and portable mode"),
-    summary: l(
-      "ไฟล์อยู่ที่ไหน และย้ายไปใช้ที่อื่นอย่างไร",
-      "Where files live and how to move them"
-    ),
+    summary: l("ไฟล์อยู่ที่ไหน และย้ายไปใช้ที่อื่นอย่างไร", "Where files live and how to move them"),
     blocks: [
       {
         kind: "table",

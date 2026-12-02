@@ -10,6 +10,7 @@
 
 use super::runtime::{self, LaunchPlan};
 use super::spec::StopMethod;
+use super::valid_id;
 use crate::config::{AppSettings, ProjectWorker};
 use crate::process::ServiceState;
 use crate::runtime::locator::get_app_data_paths;
@@ -34,17 +35,6 @@ pub struct WorkerStatus {
     /// `php artisan queue:work`, for display.
     pub command_line: String,
     pub log_path: Option<PathBuf>,
-}
-
-fn valid_id(id: &str) -> bool {
-    let bytes = id.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 32
-        && bytes[0].is_ascii_lowercase()
-        && bytes
-            .iter()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
-        && bytes[bytes.len() - 1] != b'-'
 }
 
 /// A relative path that stays inside the project (`artisan`, `bin/console`).
