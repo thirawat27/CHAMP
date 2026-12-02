@@ -7,6 +7,7 @@ use std::sync::{OnceLock, RwLock};
 
 mod catalog;
 
+pub(crate) use catalog::is_first_release;
 pub use catalog::{
     mysql_archive_url, refresh_for_install, refresh_php_catalog, refresh_runtime_catalog,
 };

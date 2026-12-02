@@ -74,8 +74,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             "Open CHAMP. The setup wizard appears; choose Get started."
           ),
           l(
-            "เลือกเวอร์ชัน PHP, ฐานข้อมูล (MySQL หรือ PostgreSQL ทำหน้าที่เดียวกัน เลือกได้ตัวเดียว) พร้อมเวอร์ชัน และตัวจัดการเว็บ (phpMyAdmin ใช้ได้กับ MySQL เท่านั้น ส่วน Adminer ใช้ได้ทั้งสองแบบ) ค่าเริ่มต้นคือเวอร์ชันล่าสุดเสมอ",
-            "Pick a PHP version, a database (MySQL or PostgreSQL fill the same role; choose one) and its version, and a web manager (phpMyAdmin works with MySQL only; Adminer works with both). The defaults are always the newest releases."
+            "เลือกเวอร์ชัน PHP, ฐานข้อมูล (MySQL หรือ PostgreSQL ทำหน้าที่เดียวกัน เลือกได้ตัวเดียว) พร้อมเวอร์ชัน และตัวจัดการเว็บ (phpMyAdmin ใช้ได้กับ MySQL เท่านั้น ส่วน Adminer ใช้ได้ทั้งสองแบบ) CHAMP ตรวจเวอร์ชันจากต้นทางทุกครั้งก่อนติดตั้ง ค่าเริ่มต้นของ MySQL คือสาย LTS ล่าสุด ส่วน PHP และ PostgreSQL คือสายใหม่ล่าสุดที่ออกรุ่นแก้บัคแล้วอย่างน้อยหนึ่งครั้ง (สายที่เพิ่งออกเป็น .0 ยังเลือกเองได้)",
+            "Pick a PHP version, a database (MySQL or PostgreSQL fill the same role; choose one) and its version, and a web manager (phpMyAdmin works with MySQL only; Adminer works with both). CHAMP checks upstream before every install. The MySQL default is the newest LTS line; PHP and PostgreSQL default to the newest line that has had at least one patch release (a brand-new .0 line can still be picked by hand)."
           ),
           l(
             "CHAMP ตรวจ library ที่ระบบต้องมี (สำคัญบน Linux) แล้วดาวน์โหลดทุกส่วนพร้อมกัน",

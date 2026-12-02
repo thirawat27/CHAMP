@@ -114,7 +114,8 @@ fn static_build(files: &[String], branch: &str, os: &str, arch: &str) -> Option<
 
 /// Build one catalog entry per supported branch, newest first. The entry's
 /// `version` is the build available for `platform_key`, and the newest branch
-/// that has a build for this platform is marked as the default (`selected`).
+/// that has a build for this platform and has had a patch release is marked as
+/// the default (`selected`).
 fn build_php_versions(
     states: &Value,
     windows: Option<&Value>,
@@ -182,8 +183,17 @@ fn build_php_versions(
         "macOSArm64" => info.urls.macos_arm64.is_some(),
         _ => false,
     };
-    if let Some(default) = versions.iter_mut().find(|info| has_platform_build(info)) {
-        default.selected = true;
+    // A brand-new branch (`8.6.0`) waits for its first patch release before it
+    // becomes the default; until then the previous branch is.
+    let default = versions
+        .iter()
+        .position(|info| {
+            has_platform_build(info)
+                && !crate::runtime::packages::is_first_release(&info.version, 2)
+        })
+        .or_else(|| versions.iter().position(has_platform_build));
+    if let Some(index) = default {
+        versions[index].selected = true;
     }
     versions
 }
@@ -389,6 +399,29 @@ mod tests {
             .map(|info| info.id.as_str())
             .collect();
         assert_eq!(selected, ["php-8.2"]);
+    }
+
+    #[test]
+    fn a_brand_new_branch_is_not_the_default_until_its_first_patch() {
+        let mut states = states();
+        states["8"]["8.6"] = json!({ "state": "stable" });
+        let mut windows = windows();
+        windows["8.6"] = json!({
+            "version": "8.6.0",
+            "nts-vs17-x64": { "zip": { "path": "php-8.6.0-nts-Win32-vs17-x64.zip", "sha256": "123" } }
+        });
+        let selected = |windows: &Value| -> Vec<String> {
+            build_php_versions(&states, Some(windows), &static_files(), "windowsX64")
+                .into_iter()
+                .filter(|info| info.selected)
+                .map(|info| info.version)
+                .collect()
+        };
+        assert_eq!(selected(&windows), ["8.5.12"]);
+
+        windows["8.6"]["version"] = json!("8.6.1");
+        windows["8.6"]["nts-vs17-x64"]["zip"]["path"] = json!("php-8.6.1-nts-Win32-vs17-x64.zip");
+        assert_eq!(selected(&windows), ["8.6.1"]);
     }
 
     #[test]

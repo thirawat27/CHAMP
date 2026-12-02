@@ -293,21 +293,53 @@ fn malformed_mysql_tag_answers_give_no_releases() {
     }
 }
 
+/// Shape of `https://endoflife.date/api/v1/products/mysql` (trimmed).
+const MYSQL_LIFECYCLE: &str = r#"{"result": {"name": "mysql", "releases": [
+  {"name": "26.10", "isLts": false, "isEol": false},
+  {"name": "26.7", "isLts": false, "isEol": true},
+  {"name": "9.7", "isLts": true, "isEol": false},
+  {"name": "9.6", "isLts": false, "isEol": true},
+  {"name": "8.4", "isLts": true, "isEol": false},
+  {"name": "8.0", "isLts": true, "isEol": true},
+  {"name": "../x", "isLts": true, "isEol": false},
+  {"name": "9", "isLts": true, "isEol": false},
+  {"name": "5.7", "isLts": "yes", "isEol": false}
+]}}"#;
+
 #[test]
-fn mysql_plan_offers_newest_line_known_lts_lines_and_kept_selection() {
+fn mysql_lts_lines_are_supported_lts_releases_only() {
+    assert_eq!(mysql_lts_lines(MYSQL_LIFECYCLE), ["9.7", "8.4"]);
+    for page in ["", "{}", "[]", r#"{"result": {"releases": {}}}"#, "<html>"] {
+        assert!(mysql_lts_lines(page).is_empty(), "{page}");
+    }
+}
+
+#[test]
+fn mysql_plan_offers_lts_lines_and_kept_selection_only() {
+    let releases = mysql_releases_from_refs(MYSQL_REFS);
+    let known = embedded_default_runtime_config().binaries.mysql.versions;
+    let lts = mysql_lts_lines(MYSQL_LIFECYCLE);
+
+    let plan = plan_mysql_lines(&releases, &lts, &known, &["mysql-9.6".to_string()]);
+    let ids: Vec<&str> = plan.iter().map(|line| line.id.as_str()).collect();
+    // The newest line, 26.10, is an innovation release: not offered.
+    assert_eq!(ids, ["mysql-9.7", "mysql-9.6", "mysql-8.4"]);
+    assert_eq!(plan[0].candidates, ["9.7.4.1", "9.7.4", "9.7.2"]);
+    assert_eq!(plan[2].candidates, ["8.4.13.1", "8.4.13", "8.4.10"]);
+}
+
+#[test]
+fn mysql_plan_without_lifecycle_answer_uses_known_lts_lines() {
     let releases = mysql_releases_from_refs(MYSQL_REFS);
     let known = embedded_default_runtime_config().binaries.mysql.versions;
     assert!(
         known.iter().all(|info| info.lts),
         "embedded MySQL lines are LTS"
     );
-
-    let plan = plan_mysql_lines(&releases, &known, &["mysql-9.6".to_string()]);
+    let plan = plan_mysql_lines(&releases, &[], &known, &[]);
     let ids: Vec<&str> = plan.iter().map(|line| line.id.as_str()).collect();
-    // 26.10 is newest (numeric, not text, order); 26.7 and 9.5 are not offered.
-    assert_eq!(ids, ["mysql-26.10", "mysql-9.7", "mysql-9.6", "mysql-8.4"]);
-    assert_eq!(plan[1].candidates, ["9.7.4.1", "9.7.4", "9.7.2"]);
-    assert_eq!(plan[3].candidates, ["8.4.13.1", "8.4.13", "8.4.10"]);
+    assert!(!ids.contains(&"mysql-26.10"), "{ids:?}");
+    assert!(ids.contains(&"mysql-8.4"), "{ids:?}");
 }
 
 #[test]
@@ -315,7 +347,7 @@ fn mysql_plan_keeps_a_known_line_upstream_no_longer_lists() {
     let mut releases = mysql_releases_from_refs(MYSQL_REFS);
     releases.remove("8.4");
     let known = embedded_default_runtime_config().binaries.mysql.versions;
-    let plan = plan_mysql_lines(&releases, &known, &["../../x".to_string()]);
+    let plan = plan_mysql_lines(&releases, &[], &known, &["../../x".to_string()]);
     let line = plan.iter().find(|line| line.id == "mysql-8.4").unwrap();
     assert!(line.candidates.is_empty());
     assert!(plan.iter().all(|line| is_safe_path_segment(&line.id)));
@@ -394,6 +426,8 @@ fn database_merge_takes_found_lines_and_keeps_unresolved_known_ones() {
         .unwrap()
         .clone();
 
+    // A user kept the 26.10 innovation line: it stays offered, but the
+    // default for a new install is still the newest LTS line.
     let changed = merge_database_lines(
         &mut versions,
         vec![
@@ -402,6 +436,7 @@ fn database_merge_takes_found_lines_and_keeps_unresolved_known_ones() {
             LineResult::Unresolved("mysql-8.4".to_string()),
             LineResult::Unresolved("mysql-5.0".to_string()),
         ],
+        mysql_default,
     );
 
     assert!(changed);
@@ -412,8 +447,8 @@ fn database_merge_takes_found_lines_and_keeps_unresolved_known_ones() {
     assert_eq!(
         summary,
         [
-            ("mysql-26.10", "26.10.0", true, false),
-            ("mysql-9.7", "9.7.4.1", false, true),
+            ("mysql-26.10", "26.10.0", false, false),
+            ("mysql-9.7", "9.7.4.1", true, true),
             ("mysql-8.4", known_84.version.as_str(), false, true),
         ]
     );
@@ -426,8 +461,54 @@ fn database_merge_takes_found_lines_and_keeps_unresolved_known_ones() {
             LineResult::Found(Box::new(mysql_version("9.7.4.1"))),
             LineResult::Unresolved("mysql-8.4".to_string()),
         ],
+        mysql_default,
     ));
     assert_eq!(versions.len(), again.len());
+}
+
+#[test]
+fn postgresql_default_skips_a_major_without_a_minor_release() {
+    let mut versions = Vec::new();
+    merge_database_lines(
+        &mut versions,
+        vec![
+            LineResult::Found(Box::new(postgresql_version("19.0"))),
+            LineResult::Found(Box::new(postgresql_version("18.7"))),
+            LineResult::Found(Box::new(postgresql_version("17.12"))),
+        ],
+        postgresql_default,
+    );
+    let selected: Vec<&str> = versions
+        .iter()
+        .filter(|v| v.selected)
+        .map(|v| v.version.as_str())
+        .collect();
+    assert_eq!(selected, ["18.7"]);
+
+    // Only brand-new majors: the newest is still the default.
+    let mut only_new = Vec::new();
+    merge_database_lines(
+        &mut only_new,
+        vec![LineResult::Found(Box::new(postgresql_version("19.0")))],
+        postgresql_default,
+    );
+    assert!(only_new[0].selected);
+}
+
+#[test]
+fn first_release_of_a_line() {
+    for (version, parts) in [
+        ("8.6.0", 2),
+        ("19.0", 1),
+        ("2.12.0", 2),
+        ("8.6", 2),
+        ("x.y.z", 2),
+    ] {
+        assert!(is_first_release(version, parts), "{version}");
+    }
+    for (version, parts) in [("8.5.13", 2), ("18.7", 1), ("2.11.9", 2), ("9.7.0.1", 2)] {
+        assert!(!is_first_release(version, parts), "{version}");
+    }
 }
 
 #[test]
@@ -437,10 +518,15 @@ fn database_merge_with_nothing_usable_keeps_the_catalog() {
         .postgresql
         .versions;
     let before = versions.len();
-    assert!(!merge_database_lines(&mut versions, vec![]));
     assert!(!merge_database_lines(
         &mut versions,
-        vec![LineResult::Unresolved("postgresql-9".to_string())]
+        vec![],
+        postgresql_default
+    ));
+    assert!(!merge_database_lines(
+        &mut versions,
+        vec![LineResult::Unresolved("postgresql-9".to_string())],
+        postgresql_default,
     ));
     assert_eq!(versions.len(), before);
 }

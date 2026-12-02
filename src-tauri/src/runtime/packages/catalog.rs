@@ -34,6 +34,10 @@ use std::time::{Duration, Instant};
 const MYSQL_TAGS_URL: &str =
     "https://api.github.com/repos/mysql/mysql-server/git/matching-refs/tags/mysql-";
 
+/// MySQL release lines with their LTS and end-of-life status. Upstream tags
+/// carry no LTS marker and dev.mysql.com refuses automated clients.
+const MYSQL_LIFECYCLE_URL: &str = "https://endoflife.date/api/v1/products/mysql";
+
 /// Every PostgreSQL major with its newest minor release and support status.
 const POSTGRESQL_VERSIONS_URL: &str = "https://www.postgresql.org/versions.json";
 
@@ -362,10 +366,11 @@ pub(super) fn apply_upstream(config: &mut RuntimeConfig, upstream: Upstream) -> 
         changed |= crate::runtime::php_catalog::merge_php_versions(&mut binaries.php.versions, php);
     }
     if let Some(lines) = upstream.mysql {
-        changed |= merge_database_lines(&mut binaries.mysql.versions, lines);
+        changed |= merge_database_lines(&mut binaries.mysql.versions, lines, mysql_default);
     }
     if let Some(lines) = upstream.postgresql {
-        changed |= merge_database_lines(&mut binaries.postgresql.versions, lines);
+        changed |=
+            merge_database_lines(&mut binaries.postgresql.versions, lines, postgresql_default);
     }
     if let Some(tool) = upstream.phpmyadmin {
         changed |= replace_database_tool(&mut binaries.phpmyadmin.versions, "phpmyadmin", tool);
@@ -434,7 +439,8 @@ pub(super) fn parse_sha256_file(text: &str, expected_file: Option<&str>) -> Opti
 async fn fetch_caddy(client: &reqwest::Client, platform: Platform) -> Result<VersionInfo, String> {
     let asset =
         crate::upstream::github_release_asset(client, "caddyserver", "caddy", |name, version| {
-            name == caddy_asset_name(version, platform)
+            // A new x.y.0 line waits for its first patch release.
+            name == caddy_asset_name(version, platform) && !is_first_release(version, 2)
         })
         .await?;
     if !is_plausible_version(&asset.version) {
@@ -454,10 +460,27 @@ async fn fetch_mysql(
     if releases.is_empty() {
         return Err("no MySQL release tags found".to_string());
     }
-    let plan = plan_mysql_lines(&releases, known, keep_ids);
+    // Without the lifecycle answer the lines the catalog already marks LTS
+    // are refreshed; an innovation line is never guessed to be LTS.
+    let lts_lines = match get_text(client, MYSQL_LIFECYCLE_URL).await {
+        Ok(text) => mysql_lts_lines(&text),
+        Err(error) => {
+            eprintln!("runtime catalog: MySQL lifecycle lookup failed: {error}");
+            Vec::new()
+        }
+    };
+    let plan = plan_mysql_lines(&releases, &lts_lines, known, keep_ids);
     // No SHA-256 is published for MySQL archives (only MD5 and PGP signatures),
     // so these entries stay TLS-only.
-    Ok(resolve_lines(client, platform, plan, mysql_version).await)
+    let mut lines = resolve_lines(client, platform, plan, mysql_version).await;
+    for line in &mut lines {
+        if let LineResult::Found(info) = line {
+            info.lts |= lts_lines
+                .iter()
+                .any(|lts| info.id == format!("mysql-{lts}"));
+        }
+    }
+    Ok(lines)
 }
 
 async fn fetch_postgresql(
@@ -610,30 +633,52 @@ pub(super) fn mysql_releases_from_refs(text: &str) -> BTreeMap<String, Vec<Strin
     lines
 }
 
-/// The MySQL lines to offer, newest first: the newest line (the default for a
-/// new install), every line the catalog already marks LTS, and the lines named
-/// in `keep_ids` (a saved selection), so nobody's chosen line disappears.
+/// Supported MySQL LTS lines (`["9.7", "8.4"]`) from endoflife.date's product
+/// answer; a malformed answer gives an empty list.
+pub(super) fn mysql_lts_lines(text: &str) -> Vec<String> {
+    let value: Value = serde_json::from_str(text).unwrap_or_default();
+    value["result"]["releases"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|release| {
+            release["isLts"].as_bool() == Some(true) && release["isEol"].as_bool() == Some(false)
+        })
+        .filter_map(|release| release["name"].as_str())
+        .filter(|name| name.split('.').count() == 2 && is_plausible_version(name))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The MySQL lines to offer, newest first: the supported LTS lines (the
+/// newest is the default for a new install; the catalog's known LTS lines
+/// when the lifecycle lookup failed) and the lines named in `keep_ids` (a
+/// saved selection), so nobody's chosen line disappears. Innovation lines are
+/// not offered.
 pub(super) fn plan_mysql_lines(
     releases: &BTreeMap<String, Vec<String>>,
+    lts_lines: &[String],
     known: &[VersionInfo],
     keep_ids: &[String],
 ) -> Vec<PlannedLine> {
-    let newest = releases.keys().max_by_key(|line| version_key(line));
-    let ids = newest
-        .map(|line| format!("mysql-{line}"))
-        .into_iter()
-        .chain(
-            known
-                .iter()
-                .filter(|info| info.lts)
-                .map(|info| info.id.clone()),
-        )
-        .chain(
-            keep_ids
-                .iter()
-                .filter(|id| id.starts_with("mysql-"))
-                .cloned(),
-        );
+    let lts_ids: Vec<String> = if lts_lines.is_empty() {
+        known
+            .iter()
+            .filter(|info| info.lts)
+            .map(|info| info.id.clone())
+            .collect()
+    } else {
+        lts_lines
+            .iter()
+            .map(|line| format!("mysql-{line}"))
+            .collect()
+    };
+    let ids = lts_ids.into_iter().chain(
+        keep_ids
+            .iter()
+            .filter(|id| id.starts_with("mysql-"))
+            .cloned(),
+    );
     planned_lines(ids, "mysql-", |line| {
         releases
             .get(line)
@@ -726,13 +771,36 @@ fn planned_lines(
         .collect()
 }
 
+/// The default for a new MySQL install: the newest LTS line.
+pub(super) fn mysql_default(info: &VersionInfo) -> bool {
+    info.lts
+}
+
+/// The default for a new PostgreSQL install: the newest major that has had a
+/// minor release (`18.7`, not a brand-new `19.0`).
+pub(super) fn postgresql_default(info: &VersionInfo) -> bool {
+    !is_first_release(&info.version, 1)
+}
+
+/// Whether `version` is the first release of its line: every component after
+/// the first `line_parts` is zero (`8.6.0` with 2, `19.0` with 1). A version
+/// that does not parse counts as a first release.
+pub(crate) fn is_first_release(version: &str, line_parts: usize) -> bool {
+    let rest: Vec<&str> = version.split('.').skip(line_parts).collect();
+    rest.is_empty()
+        || rest
+            .iter()
+            .all(|part| part.parse::<u32>().map_or(true, |number| number == 0))
+}
+
 /// Rebuild a database catalog from resolved lines (newest first). An
-/// unresolved line keeps its known entry; the first entry becomes the default
-/// for new installs, as the newest release always has. A line's LTS flag
-/// carries over. Returns whether anything changed.
+/// unresolved line keeps its known entry; the newest line `is_default` accepts
+/// becomes the default for new installs (the newest line when none does). A
+/// line's LTS flag carries over. Returns whether anything changed.
 pub(super) fn merge_database_lines(
     existing: &mut Vec<VersionInfo>,
     lines: Vec<LineResult>,
+    is_default: fn(&VersionInfo) -> bool,
 ) -> bool {
     let mut next: Vec<VersionInfo> = lines
         .into_iter()
@@ -749,8 +817,9 @@ pub(super) fn merge_database_lines(
     if next.is_empty() {
         return false;
     }
+    let default = next.iter().position(is_default).unwrap_or(0);
     for (index, info) in next.iter_mut().enumerate() {
-        info.selected = index == 0;
+        info.selected = index == default;
     }
     replace_version_list(existing, next)
 }
