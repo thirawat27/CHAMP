@@ -3,6 +3,20 @@
 All notable changes to CHAMP. Versions follow [Semantic Versioning](https://semver.org/);
 the format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Adminer signs in on its own again.** Opening Adminer showed "Adminer
+  does not support accessing a database without a password." Caddy adds
+  `X-Forwarded-*` headers to every request it hands to PHP, and CHAMP's
+  Adminer wrapper read their mere presence as HTTPS Preview, so it never
+  applied the passwordless local sign-in. The wrapper now checks that those
+  headers carry local values; HTTPS Preview and other forwarded requests are
+  still refused by Caddy (403). The prefill and auto-submit step aside if a
+  future Adminer renames a helper they use, so an Adminer update cannot break
+  the sign-in, and new tests run the wrapper in PHP.
+
 ## [2.2.1] - 2026-12-01
 
 Bug-fix release: agent setup that works on Qwen Code Desktop, a clear

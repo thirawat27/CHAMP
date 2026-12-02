@@ -350,8 +350,10 @@ pub(super) const ADMINER_FILE: &str = "adminer.php";
 ///
 /// All three apply only to requests made on this computer. Caddy listens on
 /// every interface and HTTPS Preview forwards public traffic through a local
-/// ngrok agent, so the check also rejects non-local Host headers and proxy
-/// forwarding headers. Anything else gets stock Adminer.
+/// ngrok agent, so the check also rejects non-local Host headers and
+/// non-local forwarding values. Caddy itself adds X-Forwarded-* to every
+/// request, so their presence alone means nothing. Anything else gets stock
+/// Adminer. Covered by `adminer_wrapper_tests`, which run the wrapper in PHP.
 pub(super) fn write_adminer_wrapper(
     target: &Path,
     postgresql: bool,
@@ -384,37 +386,71 @@ function adminer_object()
             const CHAMP_SERVER = '{{SERVER}}';
             const CHAMP_USERNAME = '{{USERNAME}}';
 
-            private function champLocal()
+            private static function champServerValue($key)
             {
-                $loopback = array('127.0.0.1', '::1');
-                if (!in_array(isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '', $loopback, true)) {
-                    return false;
-                }
-                // HTTPS Preview: the tunnel agent connects from 127.0.0.1 but adds these.
-                foreach (array('HTTP_X_FORWARDED_HOST', 'HTTP_X_FORWARDED_PROTO', 'HTTP_CF_CONNECTING_IP', 'HTTP_CF_RAY', 'HTTP_X_REAL_IP') as $header) {
-                    if (!empty($_SERVER[$header])) {
+                return isset($_SERVER[$key]) ? (string) $_SERVER[$key] : '';
+            }
+
+            // Every entry of a comma-separated header passes $test.
+            private static function champEach($value, $test)
+            {
+                foreach (explode(',', $value) as $part) {
+                    if (!call_user_func($test, trim($part))) {
                         return false;
                     }
                 }
-                if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-                    foreach (explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']) as $ip) {
-                        if (!in_array(trim($ip), $loopback, true)) {
-                            return false;
-                        }
+                return true;
+            }
+
+            static function champLoopback($ip)
+            {
+                return in_array($ip, array('127.0.0.1', '::1'), true);
+            }
+
+            static function champLocalHost($host)
+            {
+                $host = preg_replace('~:\d+$~', '', strtolower($host));
+                return in_array($host, array('localhost', '127.0.0.1', '[::1]'), true);
+            }
+
+            // Caddy 403s any database-tool request that arrives with
+            // X-Forwarded-For (HTTPS Preview) or a non-local Host, and then adds
+            // its own X-Forwarded-For/-Host/-Proto to every request it hands to
+            // PHP. So those headers are checked for local values here, never for
+            // presence: a presence check refuses every local visit.
+            private function champLocal()
+            {
+                if (!self::champLoopback(self::champServerValue('REMOTE_ADDR'))) {
+                    return false;
+                }
+                foreach (array('HTTP_FORWARDED', 'HTTP_CF_CONNECTING_IP', 'HTTP_CF_RAY', 'HTTP_X_REAL_IP') as $header) {
+                    if (self::champServerValue($header) !== '') {
+                        return false;
                     }
                 }
-                $host = strtolower(isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '');
-                $host = preg_replace('~:\d+$~', '', $host);
-                return in_array($host, array('localhost', '127.0.0.1', '[::1]'), true);
+                $forwardedFor = self::champServerValue('HTTP_X_FORWARDED_FOR');
+                if ($forwardedFor !== '' && !self::champEach($forwardedFor, array(__CLASS__, 'champLoopback'))) {
+                    return false;
+                }
+                $forwardedHost = self::champServerValue('HTTP_X_FORWARDED_HOST');
+                if ($forwardedHost !== '' && !self::champEach($forwardedHost, array(__CLASS__, 'champLocalHost'))) {
+                    return false;
+                }
+                return self::champLocalHost(self::champServerValue('HTTP_HOST'));
             }
 
             // A fresh visit, not a form Adminer is showing for a server or user
             // already in the URL (an expired session, or a login that failed).
             private function champFresh()
             {
-                return \Adminer\SERVER == '' && (!isset($_GET['username']) || $_GET['username'] == '');
+                $server = defined('Adminer\SERVER') ? constant('Adminer\SERVER') : (isset($_GET['server']) ? $_GET['server'] : '');
+                return $server == '' && (!isset($_GET['username']) || $_GET['username'] == '');
             }
 
+            // The sign-in itself uses only the login() hook, which every Adminer
+            // since 4.x has. The prefill and auto-submit below are extras: each
+            // checks the Adminer helpers it needs and steps aside when a newer
+            // Adminer renamed one, so an update can never break the page.
             function login($login, $password)
             {
                 if ($this->champLocal()) {
@@ -429,11 +465,13 @@ function adminer_object()
                     return parent::loginFormField($name, $heading, $value);
                 }
                 if ($name == 'driver') {
-                    $value = \Adminer\html_select('auth[driver]', \Adminer\SqlDriver::$drivers, self::CHAMP_DRIVER, \Adminer\on('change', 'loginDriver'));
+                    if (function_exists('Adminer\html_select') && function_exists('Adminer\on') && class_exists('Adminer\SqlDriver', false) && isset(\Adminer\SqlDriver::$drivers[self::CHAMP_DRIVER])) {
+                        $value = \Adminer\html_select('auth[driver]', \Adminer\SqlDriver::$drivers, self::CHAMP_DRIVER, \Adminer\on('change', 'loginDriver'));
+                    }
                 } elseif ($name == 'server') {
-                    $value = str_replace("value=''", "value='" . \Adminer\h(self::CHAMP_SERVER) . "'", $value);
+                    $value = str_replace("value=''", "value='" . htmlspecialchars(self::CHAMP_SERVER, ENT_QUOTES) . "'", $value);
                 } elseif ($name == 'username') {
-                    $value = str_replace('value=""', 'value="' . \Adminer\h(self::CHAMP_USERNAME) . '"', $value);
+                    $value = str_replace('value=""', 'value="' . htmlspecialchars(self::CHAMP_USERNAME, ENT_QUOTES) . '"', $value);
                 }
                 return parent::loginFormField($name, $heading, $value);
             }
@@ -441,7 +479,8 @@ function adminer_object()
             function loginForm()
             {
                 parent::loginForm();
-                if (!$this->champLocal() || !$this->champFresh()) {
+                // script() adds the nonce Adminer's Content-Security-Policy needs.
+                if (!function_exists('Adminer\script') || !$this->champLocal() || !$this->champFresh()) {
                     return;
                 }
                 // Submit once. Skip it when Adminer shows an error or a notice
@@ -464,3 +503,181 @@ function adminer_object()
 
 require __DIR__ . '/adminer.php';
 "#;
+
+#[cfg(test)]
+mod adminer_wrapper_tests {
+    //! Runs the generated wrapper under a real PHP against stand-ins for
+    //! Adminer, so the login override is checked as PHP actually executes it.
+
+    use super::write_adminer_wrapper;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    /// Like Adminer 5/6: namespaced, and `login()` refuses an empty password.
+    const STUB_ADMINER: &str = r#"<?php
+namespace Adminer;
+const SERVER = '';
+class SqlDriver { static $drivers = array('server' => 'MySQL', 'pgsql' => 'PostgreSQL'); }
+function html_select($name, $options, $value = '', $attrs = '') { return "<select name='$name' data-selected='$value'></select>"; }
+function on($event, $function) { return ''; }
+function h($string) { return htmlspecialchars($string, ENT_QUOTES); }
+function script($source) { return "<script>$source</script>"; }
+class Adminer {
+    function login($login, $password) { return $password == '' ? 'Adminer does not support accessing a database without a password.' : true; }
+    function loginFormField($name, $heading, $value) { return $heading . $value . "\n"; }
+    function loginForm() {
+        echo $this->loginFormField('driver', '', "<select name='auth[driver]'></select>");
+        echo $this->loginFormField('server', '', "<input name='auth[server]' value=''>");
+        echo $this->loginFormField('username', '', '<input name="auth[username]" id="username" value="">');
+    }
+}
+champ_report(adminer_object());
+"#;
+
+    /// A future Adminer that dropped the helper functions the prefill uses.
+    /// The wrapper must still load and still accept the empty password.
+    const STUB_ADMINER_WITHOUT_HELPERS: &str = r#"<?php
+namespace Adminer;
+class Adminer {
+    function login($login, $password) { return $password == '' ? 'refused' : true; }
+    function loginFormField($name, $heading, $value) { return $heading . $value . "\n"; }
+    function loginForm() {
+        echo $this->loginFormField('server', '', "<input name='auth[server]' value=''>");
+        echo $this->loginFormField('username', '', '<input id="username" value="">');
+    }
+}
+champ_report(adminer_object());
+"#;
+
+    const RUNNER: &str = r#"<?php
+$_SERVER = array_merge($_SERVER, json_decode(getenv('CHAMP_TEST_SERVER'), true));
+$_GET = array();
+function champ_report($adminer) {
+    $result = $adminer->login('root', '');
+    echo 'LOGIN=', $result === true ? 'accepted' : 'refused', "\n";
+    ob_start();
+    $adminer->loginForm();
+    $form = ob_get_clean();
+    echo 'PREFILL=', strpos($form, '127.0.0.1:3306') !== false ? 'yes' : 'no', "\n";
+}
+require __DIR__ . '/index.php';
+"#;
+
+    fn php_cli() -> Option<PathBuf> {
+        if let Some(path) = std::env::var_os("CHAMP_TEST_PHP") {
+            return Some(PathBuf::from(path));
+        }
+        if Command::new("php").arg("-v").output().is_ok() {
+            return Some(PathBuf::from("php"));
+        }
+        let runtime = crate::runtime::locator::get_app_data_paths()
+            .ok()?
+            .config_dir
+            .parent()?
+            .join("runtime")
+            .join("php_versions");
+        let exe = if cfg!(windows) { "php.exe" } else { "php" };
+        std::fs::read_dir(runtime)
+            .ok()?
+            .flatten()
+            .map(|entry| entry.path().join(exe))
+            .find(|path| path.is_file())
+    }
+
+    fn run(php: &Path, stub: &str, server: &[(&str, &str)]) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        write_adminer_wrapper(dir.path(), false, 3306).unwrap();
+        std::fs::write(dir.path().join(super::ADMINER_FILE), stub).unwrap();
+        std::fs::write(dir.path().join("runner.php"), RUNNER).unwrap();
+        let server: serde_json::Map<String, serde_json::Value> = server
+            .iter()
+            .map(|(k, v)| (k.to_string(), serde_json::Value::from(*v)))
+            .collect();
+        let output = Command::new(php)
+            .args(["-n", "-d", "display_errors=stderr"])
+            .arg(dir.path().join("runner.php"))
+            .env(
+                "CHAMP_TEST_SERVER",
+                serde_json::Value::Object(server).to_string(),
+            )
+            .output()
+            .expect("failed to run PHP");
+        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+        assert!(
+            output.status.success(),
+            "PHP failed: {}\n{}",
+            stdout,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        stdout
+    }
+
+    /// What PHP-FPM receives for a browser on this computer: Caddy's
+    /// php_fastcgi adds X-Forwarded-* to every request it passes on.
+    const LOCAL_THROUGH_CADDY: &[(&str, &str)] = &[
+        ("REMOTE_ADDR", "127.0.0.1"),
+        ("HTTP_HOST", "localhost:8080"),
+        ("HTTP_X_FORWARDED_HOST", "localhost:8080"),
+        ("HTTP_X_FORWARDED_PROTO", "http"),
+        ("HTTP_X_FORWARDED_FOR", "127.0.0.1"),
+    ];
+
+    #[test]
+    fn local_browser_through_caddy_signs_in_without_password() {
+        let Some(php) = php_cli() else {
+            eprintln!("skipped: no PHP CLI (set CHAMP_TEST_PHP)");
+            return;
+        };
+        let out = run(&php, STUB_ADMINER, LOCAL_THROUGH_CADDY);
+        assert!(out.contains("LOGIN=accepted"), "{out}");
+        assert!(out.contains("PREFILL=yes"), "{out}");
+
+        let ipv6 = [
+            ("REMOTE_ADDR", "::1"),
+            ("HTTP_HOST", "127.0.0.1:8080"),
+            ("HTTP_X_FORWARDED_HOST", "127.0.0.1:8080"),
+            ("HTTP_X_FORWARDED_PROTO", "http"),
+            ("HTTP_X_FORWARDED_FOR", "::1"),
+        ];
+        assert!(run(&php, STUB_ADMINER, &ipv6).contains("LOGIN=accepted"));
+    }
+
+    #[test]
+    fn non_local_requests_keep_the_password_requirement() {
+        let Some(php) = php_cli() else {
+            eprintln!("skipped: no PHP CLI (set CHAMP_TEST_PHP)");
+            return;
+        };
+        let with = |key: &'static str, value: &'static str| {
+            let mut server: Vec<(&str, &str)> = LOCAL_THROUGH_CADDY
+                .iter()
+                .copied()
+                .filter(|(k, _)| *k != key)
+                .collect();
+            server.push((key, value));
+            server
+        };
+        for server in [
+            with("HTTP_HOST", "example.ngrok-free.app"),
+            with("HTTP_X_FORWARDED_HOST", "example.ngrok-free.app"),
+            with("HTTP_X_FORWARDED_FOR", "203.0.113.9"),
+            with("REMOTE_ADDR", "192.168.1.20"),
+            with("HTTP_CF_CONNECTING_IP", "203.0.113.9"),
+            with("HTTP_X_REAL_IP", "203.0.113.9"),
+        ] {
+            let out = run(&php, STUB_ADMINER, &server);
+            assert!(out.contains("LOGIN=refused"), "{server:?}: {out}");
+            assert!(out.contains("PREFILL=no"), "{server:?}: {out}");
+        }
+    }
+
+    #[test]
+    fn wrapper_survives_an_adminer_without_the_prefill_helpers() {
+        let Some(php) = php_cli() else {
+            eprintln!("skipped: no PHP CLI (set CHAMP_TEST_PHP)");
+            return;
+        };
+        let out = run(&php, STUB_ADMINER_WITHOUT_HELPERS, LOCAL_THROUGH_CADDY);
+        assert!(out.contains("LOGIN=accepted"), "{out}");
+    }
+}
