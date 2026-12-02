@@ -33,9 +33,15 @@ pub async fn save_settings(mut settings: AppSettings, app: AppHandle) -> Result<
     // immediately. The Settings panel holds a snapshot loaded when it opened, and
     // the install above can take minutes, so keep the values on disk right now
     // instead of reverting a change made in the meantime.
-    let settings = AppSettings::update(|stored| {
+    // Validated after the merge: the client validated its own snapshot, not
+    // the result of combining it with what changed on disk since.
+    let settings = AppSettings::update_validated(|stored| {
         settings.language = stored.language.clone();
         settings.sound_enabled = stored.sound_enabled;
+        // Written only by `set_ngrok_domain`; the panel never edits it.
+        settings.ngrok_domain = stored.ngrok_domain.clone();
+        // No Settings field edits it (only the agent's `update_settings`).
+        settings.https_port = stored.https_port;
         settings.agent_connector_enabled = stored.agent_connector_enabled;
         settings.agent_connector_read_only = stored.agent_connector_read_only;
         settings.agent_connector_port = stored.agent_connector_port;
@@ -101,8 +107,33 @@ pub async fn save_sound_setting(enabled: bool) -> Result<(), String> {
 
 /// Validate settings (check port conflicts, valid paths)
 #[tauri::command]
-pub async fn validate_settings(settings: AppSettings) -> Result<Vec<String>, Vec<String>> {
-    settings.validate()
+pub async fn validate_settings(
+    settings: AppSettings,
+    app: AppHandle,
+) -> Result<Vec<String>, Vec<String>> {
+    validate_with_running_services(settings, &app).await
+}
+
+/// `validate`, minus "in use" warnings for ports CHAMP's own running services
+/// hold (they are not a conflict), with the blocking port probes run on the
+/// blocking pool.
+pub(crate) async fn validate_with_running_services(
+    settings: AppSettings,
+    app: &AppHandle,
+) -> Result<Vec<String>, Vec<String>> {
+    let owned: Vec<u16> = run_with_manager(app, |manager| {
+        manager
+            .get_all_statuses()
+            .values()
+            .filter(|info| info.state == ServiceState::Running)
+            .map(|info| info.port)
+            .collect()
+    })
+    .await
+    .unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || settings.validate_skipping(&owned))
+        .await
+        .map_err(|e| vec![format!("Settings check failed: {e}")])?
 }
 
 /// Check if specific ports are available
@@ -113,12 +144,17 @@ pub async fn check_ports(
     mysql_port: u16,
     postgresql_port: u16,
 ) -> serde_json::Value {
-    use crate::config::is_port_available;
-
-    serde_json::json!({
-        "web": { "port": web_port, "available": is_port_available(web_port) },
-        "php": { "port": php_port, "available": is_port_available(php_port) },
-        "mysql": { "port": mysql_port, "available": is_port_available(mysql_port) },
-        "postgresql": { "port": postgresql_port, "available": is_port_available(postgresql_port) }
+    // Each probe can block for the connect timeout; keep them off the async
+    // runtime.
+    tauri::async_runtime::spawn_blocking(move || {
+        use crate::config::is_port_available;
+        serde_json::json!({
+            "web": { "port": web_port, "available": is_port_available(web_port) },
+            "php": { "port": php_port, "available": is_port_available(php_port) },
+            "mysql": { "port": mysql_port, "available": is_port_available(mysql_port) },
+            "postgresql": { "port": postgresql_port, "available": is_port_available(postgresql_port) }
+        })
     })
+    .await
+    .unwrap_or_else(|e| serde_json::json!({ "error": e.to_string() }))
 }

@@ -1,5 +1,5 @@
 use super::catalog::{package_for, system_install_hint, ArchiveFormat};
-use super::install::{relative_path, swap_in, unpack_into_staging, verify_checksum, MARKER_FILE};
+use super::install::{relative_path, swap_in, unpack_into_staging, MARKER_FILE};
 use crate::archive::extract_tar_gz;
 
 fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {
@@ -153,15 +153,6 @@ fn relative_path_refuses_escapes() {
     for bad in ["", "../x", "a/../x", "/abs", "a//b", "a\\b", "C:/x", "./x"] {
         assert!(relative_path(bad).is_none(), "{bad:?} must be refused");
     }
-}
-
-#[test]
-fn checksum_is_case_insensitive_and_mismatch_is_refused() {
-    let hash = "AB".repeat(32);
-    assert!(verify_checksum(AddonKind::Redis, &hash.to_lowercase(), &hash).is_ok());
-    let error = verify_checksum(AddonKind::Redis, &"00".repeat(32), &hash).unwrap_err();
-    assert!(error.contains("Checksum verification failed for Redis"));
-    assert!(error.contains("not installed"));
 }
 
 #[test]
@@ -716,6 +707,12 @@ fn centrifugo_and_rustfs_listen_only_on_loopback() {
     assert_eq!(config["http_server"]["address"], "127.0.0.1");
     assert_eq!(config["http_server"]["port"], 8010);
     assert_eq!(config["admin"]["enabled"], true);
+    // No token checks in dev mode, so only local pages may connect.
+    let origins = config["client"]["allowed_origins"].as_array().unwrap();
+    assert!(!origins.iter().any(|origin| origin == "*"));
+    assert!(origins
+        .iter()
+        .any(|origin| origin == "http://*.localhost:*"));
 
     let dir = tempfile::tempdir().unwrap();
     spec::prepare(AddonKind::Centrifugo, &[8010], dir.path()).unwrap();

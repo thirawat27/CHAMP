@@ -12,11 +12,17 @@ mod install;
 mod verify;
 
 pub use crate::runtime::platform::Platform;
-pub use install::{is_database_tool_installed, is_selected_database_installed};
+pub use install::{
+    installed_database_matches, installed_php_version, is_database_tool_installed,
+    is_selected_database_installed,
+};
 
 const MERGE_BUFFER_BYTES: usize = 1024 * 1024;
 const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
-const DOWNLOAD_TOTAL_TIMEOUT: Duration = Duration::from_secs(900);
+/// A stalled transfer fails after this long without data. Deliberately not a
+/// total timeout: a 350 MB database archive on a slow link takes longer than
+/// any fixed limit, and every retry would start over and hit it again.
+const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Get the shared runtime config from packages.rs so catalog refreshes affect downloads.
 fn get_config() -> RuntimeConfig {
@@ -186,7 +192,7 @@ impl RuntimeDownloader {
     fn build_client() -> Client {
         Client::builder()
             .connect_timeout(DOWNLOAD_CONNECT_TIMEOUT)
-            .timeout(DOWNLOAD_TOTAL_TIMEOUT)
+            .read_timeout(DOWNLOAD_READ_TIMEOUT)
             .tcp_nodelay(true)
             // Many runtimes have no checksum, so TLS is their only protection;
             // a redirect must not be able to downgrade it.

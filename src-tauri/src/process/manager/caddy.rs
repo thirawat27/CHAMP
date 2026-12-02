@@ -56,63 +56,65 @@ pub(super) fn start_caddy(
         selection.is_postgresql(),
     )?;
 
-    // Always regenerate Caddyfile with current port settings
-    let caddyfile_path = paths.config_dir.join("Caddyfile");
     // Port 80 lets the project domains answer without a port. Bind-only probe:
     // another program can still grab it before Caddy binds, so a start that
     // dies on it retries once without the extra listener (below).
     let domain_port80 =
         project_domains && service_process.port != 80 && super::ports::port_can_bind(80);
-    super::set_domain_port80(domain_port80);
-    let welcome_dir = write_welcome_page(
+    let launch = CaddyLaunch {
         paths,
         database_tool_id,
-        service_process.port,
-        project_domains,
-    )?;
-    generate_caddyfile(
-        &caddyfile_path,
-        paths,
-        service_process.port,
         php_port,
-        &welcome_dir,
         project_domains,
-        domain_port80,
-    )?;
-
-    // Open log file with retry logic for Windows file locking
-    let log_path = paths.logs_dir.join("caddy.log");
-    let log_file = open_log_file_with_retry(&log_path, "Caddy")?;
-
-    // Start Caddy
-    let child = configure_no_window(Command::new(&paths.caddy))
-        .arg("run")
-        .arg("--config")
-        .arg(&caddyfile_path)
-        .current_dir(&paths.config_dir)
-        .log_output_to(log_file, "Caddy")?
-        .spawn()
-        .map_err(|e| format!("Failed to start Caddy: {}", e))?;
-
-    attach_started_process(service_process, child, log_path.clone(), "Caddy")?;
+    };
+    launch.spawn(service_process, domain_port80)?;
 
     let web_port = service_process.port;
     if domain_port80 && caddy_exited_without_listening(service_process, web_port) {
         append_log_line(
-            &log_path,
+            &paths.logs_dir.join("caddy.log"),
             "Port 80 was taken before Caddy could bind it; retrying without the port-80 domain listener.",
         );
-        super::set_domain_port80(false);
-        let welcome_dir = write_welcome_page(paths, database_tool_id, web_port, project_domains)?;
+        launch.spawn(service_process, false)?;
+    }
+    Ok(())
+}
+
+/// What one Caddy start needs besides the port.
+struct CaddyLaunch<'a> {
+    paths: &'a RuntimePaths,
+    database_tool_id: &'a str,
+    php_port: u16,
+    project_domains: bool,
+}
+
+impl CaddyLaunch<'_> {
+    /// Write the welcome page and Caddyfile (always regenerated with the
+    /// current ports and `.htaccess` rules), then start Caddy on them.
+    fn spawn(
+        &self,
+        service_process: &mut ServiceProcess,
+        domain_port80: bool,
+    ) -> Result<(), String> {
+        let paths = self.paths;
+        let web_port = service_process.port;
+        super::set_domain_port80(domain_port80);
+        let welcome_dir =
+            write_welcome_page(paths, self.database_tool_id, web_port, self.project_domains)?;
+        let caddyfile_path = paths.config_dir.join("Caddyfile");
         generate_caddyfile(
             &caddyfile_path,
             paths,
             web_port,
-            php_port,
+            self.php_port,
             &welcome_dir,
-            project_domains,
-            false,
+            self.project_domains,
+            domain_port80,
         )?;
+        super::record_site_rules(&paths.projects_dir);
+
+        // Open log file with retry logic for Windows file locking
+        let log_path = paths.logs_dir.join("caddy.log");
         let log_file = open_log_file_with_retry(&log_path, "Caddy")?;
         let child = configure_no_window(Command::new(&paths.caddy))
             .arg("run")
@@ -122,9 +124,8 @@ pub(super) fn start_caddy(
             .log_output_to(log_file, "Caddy")?
             .spawn()
             .map_err(|e| format!("Failed to start Caddy: {}", e))?;
-        attach_started_process(service_process, child, log_path, "Caddy")?;
+        attach_started_process(service_process, child, log_path, "Caddy")
     }
-    Ok(())
 }
 
 /// True when Caddy exited before the web port ever accepted a connection.

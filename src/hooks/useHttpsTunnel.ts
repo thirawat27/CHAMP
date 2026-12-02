@@ -173,10 +173,14 @@ export function useHttpsTunnel({
   const saveNgrokAuthtoken = useCallback(
     async (token: string) => {
       const t = getTranslations();
+      // Like start/stop: a poll begun before the save must not land after it
+      // and show the old token state for a tick.
+      statusGeneration.current += 1;
       try {
         const status = normalizeTunnelStatus(
           await invoke<HttpsTunnelStatus>("set_ngrok_authtoken", { token })
         );
+        statusGeneration.current += 1;
         setTunnelStatus(status);
         notify({
           tone: "success",
@@ -202,10 +206,12 @@ export function useHttpsTunnel({
   const saveNgrokDomain = useCallback(
     async (domain: string) => {
       const t = getTranslations();
+      statusGeneration.current += 1;
       try {
         const status = normalizeTunnelStatus(
           await invoke<HttpsTunnelStatus>("set_ngrok_domain", { domain })
         );
+        statusGeneration.current += 1;
         setTunnelStatus(status);
         notify({
           tone: "success",

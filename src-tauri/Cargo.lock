@@ -507,6 +507,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

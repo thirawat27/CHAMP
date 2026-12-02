@@ -103,6 +103,9 @@ pub(super) fn build_command(plan: &LaunchPlan) -> Command {
         .current_dir(&plan.data_dir)
         .stdin(Stdio::null());
     crate::process::command::hide_console(&mut command);
+    // Its own process group, so `kill_tree` can stop the commands it starts.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     command
 }
 
@@ -126,6 +129,17 @@ pub(super) fn start(id: &str, plan: LaunchPlan) -> Result<(), String> {
             ServiceState::Running | ServiceState::Starting
         ) {
             return Ok(());
+        }
+        // A stop that failed keeps the process handle (and the process).
+        // Starting a second copy would overwrite that handle and orphan it.
+        if let Some(child) = entry.child.as_ref() {
+            let message = format!(
+                "{} (pid {}) is still running from a stop that failed. Stop it again first.",
+                plan.name,
+                child.id()
+            );
+            entry.error = Some(message.clone());
+            return Err(message);
         }
 
         if let Some(busy) = plan.ports.iter().copied().find(|port| !port_is_free(*port)) {
@@ -280,6 +294,31 @@ fn request_graceful_stop(stop: Option<StopMethod>, port: Option<u16>, pid: u32) 
     }
 }
 
+/// Kill the process with everything it started. `artisan queue:listen` and
+/// similar commands run their jobs as child processes, which a kill of the
+/// parent alone leaves running until CHAMP exits. Windows: `taskkill /T`;
+/// Unix: the process group `build_command` puts each add-on in.
+fn kill_tree(child: &mut Child) {
+    let pid = child.id().to_string();
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = Command::new("taskkill");
+        command.args(["/PID", &pid, "/T", "/F"]);
+        command
+    };
+    #[cfg(unix)]
+    let mut command = {
+        let mut command = Command::new("kill");
+        command.args(["-KILL", "--", &format!("-{pid}")]);
+        command
+    };
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    crate::process::command::hide_console(&mut command);
+    let _ = command.status();
+    // The direct child, in case the tree kill was not possible.
+    let _ = child.kill();
+}
+
 fn wait_for_exit(child: &mut Child, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
     loop {
@@ -313,7 +352,7 @@ pub(super) fn stop(id: &str) -> Result<(), String> {
     let exited = (request_graceful_stop(method, ports.first().copied(), child.id())
         && wait_for_exit(&mut child, GRACEFUL_STOP_TIMEOUT))
         || {
-            let _ = child.kill();
+            kill_tree(&mut child);
             wait_for_exit(&mut child, KILL_WAIT_TIMEOUT)
         };
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "../stores/preferencesStore";
 import { AudioManager } from "../utils/audioManager";
 import {
@@ -89,8 +89,15 @@ export function Dashboard() {
   const { switchingEngine, switchingTool, switchPercent, switchEngine, switchTool } =
     useDatabaseSwitch(notify, refreshAfterChange);
 
-  useAgentActivityNotices(notify, refreshAll);
-  useUpdateChecks(settings?.auto_check_updates !== false, notify);
+  // Agent tools also switch engines, PHP versions, and add-ons, which live in
+  // settings and the add-on list, not only in the service statuses.
+  const refreshAfterAgent = useCallback(
+    () => Promise.all([refreshAll(), refreshMetadata(), refreshAddons()]),
+    [refreshAll, refreshMetadata, refreshAddons]
+  );
+  useAgentActivityNotices(notify, refreshAfterAgent);
+  // Wait for settings: checking before they load would ignore an opt-out.
+  useUpdateChecks(settings != null && settings.auto_check_updates !== false, notify);
   useEscape(dismiss, Boolean(notice));
 
   // Initialize audio context on first user interaction
@@ -126,7 +133,16 @@ export function Dashboard() {
 
   const openGuide = useCallback(() => setShowGuide(true), []);
   const openHelp = useCallback(() => setShowHelp(true), []);
-  const toggleSettings = useCallback(() => setShowSettings((prev) => !prev), []);
+  // Ctrl+, works anywhere, so it must not close Settings during a save (the
+  // result would be lost); the panel reports when it is busy.
+  const settingsBusy = useRef(false);
+  const setSettingsBusy = useCallback((saving: boolean) => {
+    settingsBusy.current = saving;
+  }, []);
+  const toggleSettings = useCallback(
+    () => setShowSettings((prev) => (prev && settingsBusy.current ? prev : !prev)),
+    []
+  );
   const openAddons = useCallback(() => setShowAddons(true), []);
   const mailInboxUrl =
     addons.addons.find((addon) => addon.kind === "mailpit" && addon.web_url)?.web_url ?? null;
@@ -285,6 +301,7 @@ export function Dashboard() {
 
       {showSettings && (
         <SettingsPanel
+          onBusyChange={setSettingsBusy}
           onClose={() => {
             setShowSettings(false);
             setSettingsSection(undefined);

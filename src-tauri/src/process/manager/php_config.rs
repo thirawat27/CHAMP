@@ -417,8 +417,8 @@ pm.max_requests = 1000
 
 ; Request settings for local tools and projects
 request_terminate_timeout = 300
-php_admin_value[error_log] = {logs_dir}/php-fpm.log
-php_admin_flag[log_errors] = on
+; Script errors follow php.ini (logs/php-errors.log, rotated by size). Keep
+; php-fpm.log for the master only: it is truncated on every PHP start.
 php_value[session.save_path] = {logs_dir}/php-sessions
 
 ; Performance tuning

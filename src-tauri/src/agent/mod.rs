@@ -51,6 +51,7 @@ struct Context {
 
 static SERVER: Mutex<Option<RunningServer>> = Mutex::new(None);
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+static APPLY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Debug, Serialize)]
 pub struct AgentStatus {
@@ -78,6 +79,10 @@ pub fn stop() {
 
 /// Start or stop the connector to match the saved settings.
 pub async fn apply(app: &AppHandle) -> AgentStatus {
+    // Serialize: `bind` can await for a while, and two overlapping applies
+    // (startup + a settings change) would otherwise both store a server, the
+    // first one left running unreachable with its old (maybe writable) mode.
+    let _apply = APPLY.lock().await;
     stop();
     *lock(&LAST_ERROR) = None;
     let settings = AppSettings::load();
@@ -87,11 +92,14 @@ pub async fn apply(app: &AppHandle) -> AgentStatus {
             let token = load_or_create_token()?;
             let listener = bind(settings.agent_connector_port).await?;
             let cancel = CancellationToken::new();
-            *lock(&SERVER) = Some(RunningServer {
+            let previous = lock(&SERVER).replace(RunningServer {
                 cancel: cancel.clone(),
                 port: settings.agent_connector_port,
                 read_only: settings.agent_connector_read_only,
             });
+            if let Some(previous) = previous {
+                previous.cancel.cancel();
+            }
             let ctx = Arc::new(Context {
                 app: app.clone(),
                 token,
@@ -146,22 +154,13 @@ pub async fn configure_agent_connector(
     port: u16,
     app: AppHandle,
 ) -> Result<AgentStatus, String> {
-    let settings = AppSettings::load();
     if port < 1024 {
         return Err("Use a port between 1024 and 65535".to_string());
     }
-    if [
-        settings.web_port,
-        settings.php_port,
-        settings.mysql_port,
-        settings.postgresql_port,
-    ]
-    .contains(&port)
-    {
-        return Err(format!("Port {port} is already used by a CHAMP service"));
-    }
 
-    AppSettings::update(|settings| {
+    // `validate` covers every port (HTTPS and enabled add-ons too), so a
+    // conflict is refused here instead of blocking every later Settings save.
+    AppSettings::update_validated(|settings| {
         settings.agent_connector_enabled = enabled;
         settings.agent_connector_read_only = read_only;
         settings.agent_connector_port = port;

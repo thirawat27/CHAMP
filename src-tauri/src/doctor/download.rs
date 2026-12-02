@@ -3,7 +3,7 @@
 use super::{model_dir, unload_model, ModelDownloadProgress, ModelFile};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -25,10 +25,6 @@ pub(super) const MODEL_FILES: [ModelFile; 2] = [
         sha256: "f65d0f325faadc1e121c319e2faa41170d3fa07d8c89abd48ca5358d9a223de2",
     },
 ];
-
-pub(super) const MODEL_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
-
-pub(super) const MODEL_READ_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub(super) const MODEL_PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -55,15 +51,9 @@ pub(super) async fn download_model(app: &AppHandle) -> Result<(), String> {
     let dir = model_dir()?;
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create model folder: {}", e))?;
 
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("CHAMP-Log-Doctor/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(MODEL_CONNECT_TIMEOUT)
-        // A stalled connection would otherwise keep DOWNLOADING set forever,
-        // blocking both a retry and removing the model.
-        .read_timeout(MODEL_READ_TIMEOUT)
-        .https_only(true)
-        .build()
-        .map_err(|e| format!("Failed to create HTTP client: {}", e))?;
+    // Its read timeout keeps a stalled connection from holding DOWNLOADING
+    // forever, which would block both a retry and removing the model.
+    let client = crate::download::client(concat!("CHAMP-Log-Doctor/", env!("CARGO_PKG_VERSION")))?;
 
     let total_bytes: u64 = MODEL_FILES.iter().map(|file| file.size).sum();
     let mut completed_bytes = 0_u64;
@@ -81,7 +71,14 @@ pub(super) async fn download_model(app: &AppHandle) -> Result<(), String> {
 
     for expected in &MODEL_FILES {
         let target = dir.join(expected.name);
-        if file_matches(&target, expected) {
+        // Hashing 30 MB is blocking work; keep it off the async runtime.
+        let (check_target, check_expected) = (target.clone(), *expected);
+        let already_there = tauri::async_runtime::spawn_blocking(move || {
+            file_matches(&check_target, &check_expected)
+        })
+        .await
+        .unwrap_or(false);
+        if already_there {
             completed_bytes += expected.size;
             continue;
         }
@@ -90,52 +87,24 @@ pub(super) async fn download_model(app: &AppHandle) -> Result<(), String> {
             "https://huggingface.co/{}/resolve/{}/{}",
             MODEL_REPO, MODEL_REVISION, expected.name
         );
-        let mut response = client
-            .get(&url)
-            .send()
-            .await
-            .and_then(|response| response.error_for_status())
-            .map_err(|e| format!("Failed to download {}: {}", expected.name, e))?;
-
-        let partial = dir.join(format!("{}.part", expected.name));
-        let mut file = std::io::BufWriter::new(
-            File::create(&partial).map_err(|e| format!("Failed to create file: {}", e))?,
-        );
-        let mut hasher = Sha256::new();
-        let mut file_bytes = 0_u64;
-
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|e| format!("Failed while downloading {}: {}", expected.name, e))?
-        {
-            file_bytes += chunk.len() as u64;
-            if file_bytes > expected.size {
-                break;
-            }
-            hasher.update(&chunk);
-            file.write_all(&chunk)
-                .map_err(|e| format!("Failed to write {}: {}", expected.name, e))?;
-            if last_emit.elapsed() >= MODEL_PROGRESS_INTERVAL {
-                last_emit = Instant::now();
-                emit(completed_bytes + file_bytes);
-            }
-        }
-        file.flush()
-            .map_err(|e| format!("Failed to write {}: {}", expected.name, e))?;
-        drop(file);
-
-        let checksum = hex::encode(hasher.finalize());
-        if file_bytes != expected.size || checksum != expected.sha256 {
-            let _ = fs::remove_file(&partial);
-            return Err(format!(
-                "{} failed verification (size {} bytes, SHA-256 {}). Please try again.",
-                expected.name, file_bytes, checksum
-            ));
-        }
-
-        fs::rename(&partial, &target)
-            .map_err(|e| format!("Failed to save {}: {}", expected.name, e))?;
+        crate::download::download_verified(
+            &client,
+            &url,
+            &target,
+            expected.name,
+            &crate::download::Expected {
+                sha256: Some(expected.sha256),
+                size: Some(expected.size),
+                max_bytes: expected.size,
+            },
+            |received, _| {
+                if last_emit.elapsed() >= MODEL_PROGRESS_INTERVAL {
+                    last_emit = Instant::now();
+                    emit(completed_bytes + received);
+                }
+            },
+        )
+        .await?;
         completed_bytes += expected.size;
     }
 

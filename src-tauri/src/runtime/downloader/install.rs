@@ -13,6 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::task::JoinSet;
 
+static RUNTIME_INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 impl RuntimeDownloader {
     /// Download and install all runtime binaries
     pub async fn download_all(
@@ -59,6 +61,11 @@ impl RuntimeDownloader {
         components: Vec<BinaryComponent>,
         progress_cb: ProgressCallback,
     ) -> Result<Vec<PathBuf>, String> {
+        // Download (`downloads/<bin>-<ver>.part`) and staging paths are fixed
+        // names, so two installs at once (the UI and an agent's
+        // `install_php_version`) would truncate and delete each other's files.
+        // A second install waits for the first one.
+        let _install = RUNTIME_INSTALL_LOCK.lock().await;
         let total = components.len() as u8;
 
         if components.is_empty() {
@@ -386,7 +393,17 @@ impl RuntimeDownloader {
         component: BinaryComponent,
         runtime_dir: &Path,
     ) -> Result<(), String> {
-        let version = self.get_component_version(&component);
+        let mut version = self.get_component_version(&component);
+        if component == BinaryComponent::Php {
+            // The catalog's version is the Windows build; static macOS/Linux
+            // builds often lag behind it. Record what was actually downloaded,
+            // or update checks compare against a version never installed.
+            if let Some(downloaded) = php_version_from_url(&self.get_binary_url(component)) {
+                if php_base_version(&downloaded) != php_base_version(&version) {
+                    version = downloaded;
+                }
+            }
+        }
         let marker_content = format!(
             "version={}\ninstalled_at={:?}",
             version,
@@ -394,15 +411,18 @@ impl RuntimeDownloader {
         );
 
         if component == BinaryComponent::Php {
+            // One marker per PHP branch. The shared `php_installed.txt` is the
+            // pre-versions layout only: writing it for every install made it
+            // name the last branch installed, not the active one.
             let php_id = self.selected_php_id();
             let versions_dir = crate::runtime::layout::php_versions_dir(runtime_dir);
             fs::create_dir_all(&versions_dir)
                 .map_err(|e| format!("Failed to create PHP versions directory: {}", e))?;
-            fs::write(
+            return fs::write(
                 crate::runtime::layout::marker_path(&versions_dir, &php_id),
                 format!("id={}\n{}", php_id, marker_content),
             )
-            .map_err(|e| format!("Failed to create PHP version marker file: {}", e))?;
+            .map_err(|e| format!("Failed to create PHP version marker file: {}", e));
         }
 
         let marker_file =
@@ -433,14 +453,7 @@ impl RuntimeDownloader {
             Err(_) => return installed,
         };
 
-        for component in [
-            "caddy",
-            "php",
-            "mysql",
-            "postgresql",
-            "adminer",
-            "phpmyadmin",
-        ] {
+        for component in ["caddy", "mysql", "postgresql", "adminer", "phpmyadmin"] {
             if install_was_interrupted(&runtime_dir, component) {
                 continue;
             }
@@ -449,9 +462,55 @@ impl RuntimeDownloader {
                 installed.insert(component.to_string(), version);
             }
         }
+        if let Some(version) = installed_php_version(&runtime_dir, &self.selected_php_id()) {
+            installed.insert("php".to_string(), version);
+        }
 
         installed
     }
+}
+
+/// The installed version of PHP branch `php_id`: its own marker, or the
+/// shared marker of the pre-versions layout (no `php_versions` folder yet).
+pub fn installed_php_version(runtime_dir: &Path, php_id: &str) -> Option<String> {
+    read_marker_version(&crate::runtime::layout::php_version_marker(
+        runtime_dir,
+        php_id,
+    ))
+    .or_else(|| {
+        let legacy = !crate::runtime::layout::php_versions_dir(runtime_dir).exists();
+        legacy
+            .then(|| read_marker_version(&crate::runtime::layout::marker_path(runtime_dir, "php")))
+            .flatten()
+    })
+}
+
+/// `8.5.8` from `…/php-8.5.8-fpm-linux-x86_64.tar.gz`, `8.5.12-1` from
+/// `…/php-8.5.12-1-nts-Win32-vs17-x64.zip` (a Windows rebuild suffix).
+pub(super) fn php_version_from_url(url: &str) -> Option<String> {
+    let file_name = url.rsplit('/').next()?;
+    let rest = file_name.strip_prefix("php-")?;
+    let mut parts = rest.split('-');
+    let base = parts.next()?;
+    let numbers: Vec<&str> = base.split('.').collect();
+    if numbers.len() != 3
+        || !numbers
+            .iter()
+            .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    match parts.next() {
+        Some(rebuild) if !rebuild.is_empty() && rebuild.bytes().all(|b| b.is_ascii_digit()) => {
+            Some(format!("{base}-{rebuild}"))
+        }
+        _ => Some(base.to_string()),
+    }
+}
+
+/// `8.5.12` for `8.5.12-1`: the release, without a Windows rebuild suffix.
+fn php_base_version(version: &str) -> &str {
+    version.split('-').next().unwrap_or(version)
 }
 
 pub(super) fn install_sentinel_path(runtime_dir: &Path, marker_name: &str) -> PathBuf {
@@ -472,23 +531,16 @@ pub(super) fn swap_in_directory(
     target: &Path,
     backup: &Path,
 ) -> Result<(), String> {
-    let had_previous = target.exists();
-    if had_previous {
-        fs::rename(target, backup).map_err(|e| {
-            format!(
-                "Failed to replace {} (is PHP still running?): {}",
-                target.display(),
-                e
-            )
-        })?;
-    }
-    if let Err(error) = fs::rename(staging, target) {
-        if had_previous {
-            let _ = fs::rename(backup, target);
+    crate::fs_util::replace_dir(staging, target, backup).map_err(|error| match error {
+        crate::fs_util::ReplaceDirError::MoveOld(e) => format!(
+            "Failed to replace {} (is PHP still running?): {}",
+            target.display(),
+            e
+        ),
+        crate::fs_util::ReplaceDirError::MoveNew(e) => {
+            format!("Failed to install {}: {}", target.display(), e)
         }
-        return Err(format!("Failed to install {}: {}", target.display(), error));
-    }
-    Ok(())
+    })
 }
 
 pub fn is_database_tool_installed(runtime_dir: &Path, tool_id: &str) -> bool {
@@ -521,6 +573,27 @@ pub fn is_selected_database_installed(runtime_dir: &Path, postgresql: bool) -> b
             })
 }
 
+/// Whether the installed database engine is the release line the selection
+/// names (`mysql-9.7` → 9.7.x, `postgresql-18` → 18.x), from its marker. A
+/// newer patch of the same line still matches, so catalog refreshes do not
+/// trigger reinstalls; an install without a marker (older layout) matches.
+pub fn installed_database_matches(runtime_dir: &Path, selection: &PackageSelection) -> bool {
+    let (marker, id) = if selection.is_postgresql() {
+        ("postgresql", selection.postgresql.as_str())
+    } else {
+        ("mysql", selection.mysql.as_str())
+    };
+    let Some(installed) =
+        read_marker_version(&crate::runtime::layout::marker_path(runtime_dir, marker))
+    else {
+        return true;
+    };
+    let Some((_, line)) = id.rsplit_once('-') else {
+        return true;
+    };
+    installed == line || installed.starts_with(&format!("{line}."))
+}
+
 pub(super) fn is_caddy_installed(runtime_dir: &Path) -> bool {
     !install_was_interrupted(runtime_dir, "caddy")
         && (crate::runtime::layout::marker_path(runtime_dir, "caddy").exists()
@@ -530,9 +603,14 @@ pub(super) fn is_caddy_installed(runtime_dir: &Path) -> bool {
 }
 
 pub(super) fn is_php_installed(runtime_dir: &Path, php_id: &str) -> bool {
-    crate::runtime::layout::marker_path(runtime_dir, "php").exists()
-        || crate::runtime::layout::php_version_marker(runtime_dir, php_id).exists()
-        || runtime_dir.join("php").join("php.exe").exists()
+    if crate::runtime::layout::php_version_marker(runtime_dir, php_id).exists() {
+        return true;
+    }
+    // Pre-versions layout: one PHP in runtime/php. Once php_versions exists,
+    // the shared marker only names whichever branch was installed last.
+    !crate::runtime::layout::php_versions_dir(runtime_dir).exists()
+        && (crate::runtime::layout::marker_path(runtime_dir, "php").exists()
+            || runtime_dir.join("php").join("php.exe").exists())
 }
 
 pub(super) fn is_stack_installed(runtime_dir: &Path, selection: &PackageSelection) -> bool {

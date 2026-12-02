@@ -89,10 +89,14 @@ impl RuntimeDownloader {
     }
 
     /// Get the expected checksum for a component based on current platform
+    ///
+    /// Resolves the version exactly as `get_binary_url` does (the selected id
+    /// when it exists, else the selected-or-first entry, from the same
+    /// config with the same embedded fallback). Before, a selected id missing
+    /// after a catalog refresh gave a URL for the fallback version but no
+    /// checksum, so a pinned digest was silently skipped.
     pub(super) fn get_expected_checksum(&self, component: &BinaryComponent) -> Option<String> {
-        use crate::runtime::packages::get_config;
-
-        let config = get_config()?;
+        let config = super::get_config();
 
         match component {
             BinaryComponent::Php
@@ -119,26 +123,25 @@ impl RuntimeDownloader {
                     None
                 };
 
-                version_info
-                    .into_iter()
-                    .find(|version| match target_id {
-                        Some(id) => version.id == id,
-                        None => version.selected,
+                let versions: Vec<_> = version_info.collect();
+                target_id
+                    .and_then(|id| versions.iter().find(|version| version.id == id))
+                    .or_else(|| {
+                        versions
+                            .iter()
+                            .find(|version| version.selected)
+                            .or(versions.first())
                     })
                     .and_then(|version| version.checksums.for_platform(self.platform))
             }
             BinaryComponent::PhpMyAdmin => {
-                let selected_id = self
-                    .package_selection
+                let versions = &config.binaries.phpmyadmin.versions;
+                self.package_selection
                     .as_ref()
-                    .map(|selection| selection.phpmyadmin.as_str());
-                let version = config
-                    .binaries
-                    .phpmyadmin
-                    .versions
-                    .iter()
-                    .find(|v| selected_id.map(|id| v.id == id).unwrap_or(v.selected))?;
-                version.checksum.clone()
+                    .and_then(|selection| versions.iter().find(|v| v.id == selection.phpmyadmin))
+                    .or_else(|| super::selected_or_first(versions, |v| v.selected))?
+                    .checksum
+                    .clone()
             }
         }
     }
@@ -161,6 +164,15 @@ pub(super) fn check_archive_format(
     if (extension == "gz" || extension == "tar.gz") && !magic_bytes.starts_with(&[0x1f, 0x8b]) {
         return Err(
             "Expected gzip file but downloaded file doesn't have gzip magic bytes.".to_string(),
+        );
+    }
+    // xz streams start with FD 37 7A 58 5A 00; checking the first four is
+    // enough to tell an archive from an HTML error page.
+    if (extension == "xz" || extension == "tar.xz")
+        && !magic_bytes.starts_with(&[0xFD, 0x37, 0x7A, 0x58])
+    {
+        return Err(
+            "Expected xz file but downloaded file doesn't have xz magic bytes. URL may have redirected to HTML page.".to_string(),
         );
     }
     Ok(())

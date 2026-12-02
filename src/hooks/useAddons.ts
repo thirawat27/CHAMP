@@ -54,10 +54,15 @@ export function useAddons(): AddonsController {
     };
   }, []);
 
+  // Polls, error events, and actions all load the list; only the newest
+  // request may apply it, so a slow poll cannot undo an action's result.
+  const latestRequest = useRef(0);
+
   const refresh = useCallback(async () => {
+    const request = ++latestRequest.current;
     try {
       const next = await invoke<AddonStatus[]>("get_addons_status");
-      if (!mounted.current) return;
+      if (!mounted.current || request !== latestRequest.current) return;
       // An older backend (or a mock) can answer with something else.
       if (!Array.isArray(next)) return;
       setAddons(next);
@@ -67,7 +72,9 @@ export function useAddons(): AddonsController {
       const count = mailpitRunning
         ? await invoke<number | null>("get_mailpit_message_count")
         : null;
-      if (mounted.current) setMailCount(typeof count === "number" ? count : null);
+      if (mounted.current && request === latestRequest.current) {
+        setMailCount(typeof count === "number" ? count : null);
+      }
     } catch (refreshError) {
       // Keep the last known list; a failed poll is not worth a banner.
       console.warn("Failed to load add-on status:", refreshError);
@@ -113,6 +120,7 @@ export function useAddons(): AddonsController {
       setError(null);
       try {
         const next = await action();
+        latestRequest.current += 1;
         if (mounted.current && Array.isArray(next)) setAddons(next);
         return true;
       } catch (actionError) {

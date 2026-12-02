@@ -38,6 +38,19 @@ fn requests_need_the_exact_bearer_token() {
 }
 
 #[test]
+fn the_bearer_scheme_is_case_insensitive() {
+    let lower = format!("bearer {TOKEN}");
+    assert!(check_headers(&headers(&[(AUTHORIZATION, &lower)]), TOKEN).is_ok());
+    let basic = format!("Basic {TOKEN}");
+    assert_eq!(
+        check_headers(&headers(&[(AUTHORIZATION, &basic)]), TOKEN)
+            .unwrap_err()
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[test]
 fn browser_requests_are_refused_even_with_token() {
     let bearer = format!("Bearer {TOKEN}");
     let result = check_headers(

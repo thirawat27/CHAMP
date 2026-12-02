@@ -250,6 +250,8 @@ fn archive_format_check_rejects_short_and_mislabeled_files() {
     assert!(check_archive_format("zip", b"PK", 2).is_err());
     assert!(check_archive_format("zip", b"<htm", 100).is_err());
     assert!(check_archive_format("gz", b"PK\x03\x04", 100).is_err());
+    assert!(check_archive_format("tar.xz", &[0xFD, 0x37, 0x7A, 0x58], 100).is_ok());
+    assert!(check_archive_format("tar.xz", b"<htm", 100).is_err());
 }
 
 #[test]
@@ -330,4 +332,55 @@ fn only_runtime_binaries_count_as_executable_zip_entries() {
     ] {
         assert!(!is_runtime_binary(Path::new(path)), "{path}");
     }
+}
+
+#[test]
+fn php_version_is_read_from_the_download_url() {
+    assert_eq!(
+        php_version_from_url(
+            "https://dl.static-php.dev/static-php-cli/bulk/php-8.5.8-fpm-linux-x86_64.tar.gz"
+        )
+        .as_deref(),
+        Some("8.5.8")
+    );
+    assert_eq!(
+        php_version_from_url(
+            "https://windows.php.net/downloads/releases/php-8.5.12-1-nts-Win32-vs17-x64.zip"
+        )
+        .as_deref(),
+        Some("8.5.12-1")
+    );
+    assert_eq!(
+        php_version_from_url(
+            "https://windows.php.net/downloads/releases/php-8.1.34-nts-Win32-vs16-x64.zip"
+        )
+        .as_deref(),
+        Some("8.1.34")
+    );
+    assert_eq!(
+        php_version_from_url("https://example.com/phpmyadmin.zip"),
+        None
+    );
+}
+
+#[test]
+fn the_shared_php_marker_counts_only_in_the_old_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = dir.path();
+    std::fs::write(
+        crate::runtime::layout::marker_path(runtime, "php"),
+        "version=8.4.1\n",
+    )
+    .unwrap();
+    assert_eq!(
+        installed_php_version(runtime, "php-8.4").as_deref(),
+        Some("8.4.1")
+    );
+    assert!(is_php_installed(runtime, "php-8.4"));
+
+    // Once branches have their own folders, another branch's install must not
+    // make this one look installed.
+    std::fs::create_dir_all(crate::runtime::layout::php_versions_dir(runtime)).unwrap();
+    assert_eq!(installed_php_version(runtime, "php-8.4"), None);
+    assert!(!is_php_installed(runtime, "php-8.4"));
 }

@@ -348,6 +348,13 @@ impl RuntimeDownloader {
                     error
                 );
                 let _ = fs::remove_file(request.partial_path);
+                // Segments finished or aborted before the failure stay on disk
+                // otherwise (up to the archive size, never reused).
+                for index in 0..SEGMENTED_DOWNLOAD_MAX_CHANNELS {
+                    let _ = fs::remove_file(
+                        request.partial_path.with_extension(format!("part.{index}")),
+                    );
+                }
                 None
             }
         }
@@ -518,23 +525,16 @@ impl RuntimeDownloader {
             }
             let end = ((start + part_size).min(total_bytes)).saturating_sub(1);
             let part_path = partial_path.with_extension(format!("part.{}", index));
-            let client = self.client.clone();
-            let url = url.to_string();
-            let user_agent = self.user_agent().to_string();
+            // Same per-host headers as the single-stream path (dev.mysql.com
+            // rejects CHAMP's own User-Agent).
+            let request = self
+                .build_download_request(url, component)
+                .header(RANGE, format!("bytes={}-{}", start, end));
             let downloaded = Arc::clone(&downloaded);
             expected_segments += 1;
 
             join_set.spawn(async move {
                 let _ = tokio::fs::remove_file(&part_path).await;
-                let mut request = client
-                    .get(&url)
-                    .header("User-Agent", user_agent)
-                    .header(RANGE, format!("bytes={}-{}", start, end));
-
-                if component == BinaryComponent::MySQL && url.contains("dev.mysql.com") {
-                    request = with_mysql_site_headers(request);
-                }
-
                 let mut response = request
                     .send()
                     .await

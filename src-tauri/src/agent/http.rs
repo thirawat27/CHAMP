@@ -11,13 +11,14 @@ use hyper::header::{
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use serde_json::{json, Value};
 use std::convert::Infallible;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 pub(super) const MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -40,6 +41,12 @@ pub(super) const BIND_RETRY_DELAY: Duration = Duration::from_millis(100);
 /// Pause after a failed `accept` before trying again.
 const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(100);
 
+/// A client that has not finished sending headers by then is dropped.
+const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Open connections at once. Agents use one or two; this only caps abuse.
+const MAX_CONNECTIONS: usize = 32;
+
 /// Reject browser-originated and unauthenticated requests.
 pub(super) fn check_headers(
     headers: &HeaderMap,
@@ -51,7 +58,10 @@ pub(super) fn check_headers(
     let presented = headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
+        // RFC 9110: the auth scheme is case-insensitive ("bearer" is valid).
+        .and_then(|value| value.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("Bearer"))
+        .map(|(_, credentials)| credentials)
         .unwrap_or_default();
     if constant_time_eq(presented.trim().as_bytes(), token.as_bytes()) {
         Ok(())
@@ -136,6 +146,7 @@ pub(super) async fn accept_loop(
     ctx: Arc<Context>,
     cancel: CancellationToken,
 ) {
+    let connections = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
         let stream = tokio::select! {
             _ = cancel.cancelled() => break,
@@ -152,14 +163,25 @@ pub(super) async fn accept_loop(
             },
         };
 
+        // Auth is checked only once headers arrive, so any local process could
+        // otherwise hold unlimited idle sockets open and use up file handles.
+        // Past the cap a new connection is closed at once.
+        let Ok(permit) = Arc::clone(&connections).try_acquire_owned() else {
+            drop(stream);
+            continue;
+        };
         let ctx = Arc::clone(&ctx);
         let cancel = cancel.clone();
         tauri::async_runtime::spawn(async move {
+            let _permit = permit;
             let service = service_fn(move |request| {
                 let ctx = Arc::clone(&ctx);
                 async move { Ok::<_, Infallible>(handle(request, ctx).await) }
             });
-            let connection = http1::Builder::new().serve_connection(TokioIo::new(stream), service);
+            let connection = http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(HEADER_READ_TIMEOUT)
+                .serve_connection(TokioIo::new(stream), service);
             tokio::select! {
                 _ = connection => {}
                 _ = cancel.cancelled() => {}

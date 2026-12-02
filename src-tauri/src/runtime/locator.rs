@@ -492,150 +492,107 @@ fn detect_php_ini(_runtime_dir: &Path) -> Result<PathBuf, String> {
 /// - Extracted from platform-specific archives
 /// - Directory: mysql-X.X.X/bin/mysqld
 fn detect_mysql_binary(runtime_dir: &Path) -> Result<PathBuf, String> {
-    #[cfg(target_os = "windows")]
-    {
-        // ============================================================
-        // WINDOWS: MySQL Binary Detection
-        // ============================================================
-        // Binary: mysqld.exe
-        // Source: https://dev.mysql.com/downloads/mysql/
-        // Archive: mysql-VERSION-winx64.zip
-        // Extracts to: mysql-VERSION/
-        // Binary path: .../bin/mysqld.exe
-        // ============================================================
-
-        // Look for any directory starting with "mysql"
-        if let Ok(entries) = fs::read_dir(runtime_dir) {
-            for entry in entries.flatten() {
-                if let Ok(name) = entry.file_name().into_string() {
-                    if name.starts_with("mysql") && entry.path().is_dir() {
-                        let mysqld_path = entry.path().join("bin").join("mysqld.exe");
-                        if mysqld_path.exists() {
-                            return Ok(mysqld_path);
-                        }
-                    }
-                }
-            }
+    let executable = |name: &str| {
+        if cfg!(target_os = "windows") {
+            format!("{name}.exe")
+        } else {
+            name.to_string()
         }
+    };
+    let installed = crate::runtime::downloader::read_marker_version(
+        &crate::runtime::layout::marker_path(runtime_dir, "mysql"),
+    );
 
-        // Fallback paths
-        let paths_to_check = vec![
-            runtime_dir.join("mysql").join("bin").join("mysqld.exe"),
-            runtime_dir.join("bin").join("mysqld.exe"),
-            runtime_dir.join("mysqld.exe"),
-        ];
-
-        if let Some(path) = first_existing(paths_to_check) {
+    // Official MySQL folders first (`mysql-9.7.4-winx64/bin/mysqld`), then
+    // MariaDB (Linux: `mariadbd`, or `mysqld` before 10.2).
+    let families: [(&str, &[&str]); 2] =
+        [("mysql", &["mysqld"]), ("mariadb", &["mariadbd", "mysqld"])];
+    for (prefix, binaries) in families {
+        let binaries: Vec<String> = binaries.iter().map(|name| executable(name)).collect();
+        if let Some(path) =
+            pick_versioned_binary(runtime_dir, prefix, &binaries, installed.as_deref())
+        {
             return Ok(path);
         }
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        // ============================================================
-        // MACOS: MySQL Binary Detection
-        // ============================================================
-        // Binary: mysqld
-        // Source: https://dev.mysql.com/downloads/mysql/
-        // Archive: mysql-VERSION-macos14-x86_64.tar.gz
-        // Extracts to: mysql-VERSION/
-        // Binary path: .../bin/mysqld
-        // ============================================================
-
-        if let Ok(entries) = fs::read_dir(runtime_dir) {
-            for entry in entries.flatten() {
-                if let Ok(name) = entry.file_name().into_string() {
-                    if name.starts_with("mysql") && entry.path().is_dir() {
-                        let mysqld_path = entry.path().join("bin").join("mysqld");
-                        if mysqld_path.exists() {
-                            return Ok(mysqld_path);
-                        }
-                    }
-                }
-            }
-        }
-
-        let paths_to_check = vec![
-            runtime_dir.join("mysql").join("bin").join("mysqld"),
-            runtime_dir.join("mysql").join("bin").join("mysqld"),
-            runtime_dir.join("bin").join("mysqld"),
-            runtime_dir.join("mysqld"),
-        ];
-
-        if let Some(path) = first_existing(paths_to_check) {
-            return Ok(path);
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        // ============================================================
-        // LINUX: MariaDB Binary Detection
-        // ============================================================
-        // Binary: mariadbd (MariaDB 10.2+)
-        // Source: https://archive.mariadb.org/
-        // Archive: mariadb-XX.X.X-linux-systemd-x86_64.tar.gz
-        // Extracts to: mariadb-XX.X.X-linux-systemd-x86_64/
-        // Binary path: .../bin/mariadbd
-        //
-        // Note: Older MariaDB versions (< 10.2) used mysqld,
-        // so we check for both as a fallback.
-        // ============================================================
-
-        // First, look for official MySQL directories.
-        if let Ok(entries) = fs::read_dir(runtime_dir) {
-            for entry in entries.flatten() {
-                if let Ok(name) = entry.file_name().into_string() {
-                    if name.starts_with("mysql") && entry.path().is_dir() {
-                        let mysqld_path = entry.path().join("bin").join("mysqld");
-                        if mysqld_path.exists() {
-                            return Ok(mysqld_path);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Then look for MariaDB directories.
-        if let Ok(entries) = fs::read_dir(runtime_dir) {
-            for entry in entries.flatten() {
-                if let Ok(name) = entry.file_name().into_string() {
-                    // Check for MariaDB directories (mariadb-XX.X.X-*)
-                    if name.starts_with("mariadb") && entry.path().is_dir() {
-                        // Try mariadbd first (MariaDB 10.2+)
-                        let mariadbd_path = entry.path().join("bin").join("mariadbd");
-                        if mariadbd_path.exists() {
-                            return Ok(mariadbd_path);
-                        }
-                        // Fallback to mysqld for older MariaDB versions
-                        let mysqld_path = entry.path().join("bin").join("mysqld");
-                        if mysqld_path.exists() {
-                            return Ok(mysqld_path);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Fallback paths - check both mariadbd and mysqld
-        let paths_to_check = vec![
-            runtime_dir.join("mysql").join("bin").join("mysqld"),
-            runtime_dir.join("bin").join("mysqld"),
-            runtime_dir.join("mariadb").join("bin").join("mariadbd"),
-            runtime_dir.join("bin").join("mariadbd"),
-            runtime_dir.join("mariadbd"),
-            runtime_dir.join("mysqld"), // Fallback for older versions
-        ];
-
-        if let Some(path) = first_existing(paths_to_check) {
-            return Ok(path);
-        }
+    let fallbacks = [
+        ("mysql", "mysqld"),
+        ("", "mysqld"),
+        ("mariadb", "mariadbd"),
+        ("", "mariadbd"),
+    ];
+    let mut paths_to_check: Vec<PathBuf> = fallbacks
+        .iter()
+        .map(|(folder, binary)| {
+            runtime_dir
+                .join(folder)
+                .join("bin")
+                .join(executable(binary))
+        })
+        .collect();
+    paths_to_check.push(runtime_dir.join(executable("mariadbd")));
+    paths_to_check.push(runtime_dir.join(executable("mysqld")));
+    if let Some(path) = first_existing(paths_to_check) {
+        return Ok(path);
     }
 
     Err(format!(
         "MySQL binary not found in {}. Please ensure runtime binaries are downloaded.",
         runtime_dir.display()
     ))
+}
+
+/// The server binary in a versioned folder (`<prefix>-X.Y.Z-…/bin/<binary>`).
+///
+/// Old versions' folders stay after an upgrade, and `read_dir` order is
+/// arbitrary (NTFS sorts `mysql-8.4…` before `mysql-9.7…`), so the folder for
+/// the installed version (from its marker) wins, then the newest version.
+fn pick_versioned_binary(
+    runtime_dir: &Path,
+    prefix: &str,
+    binaries: &[String],
+    installed_version: Option<&str>,
+) -> Option<PathBuf> {
+    let mut candidates: Vec<(String, PathBuf)> = fs::read_dir(runtime_dir)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            if !name.starts_with(prefix) || !entry.path().is_dir() {
+                return None;
+            }
+            let binary = binaries
+                .iter()
+                .map(|binary| entry.path().join("bin").join(binary))
+                .find(|path| path.exists())?;
+            Some((name, binary))
+        })
+        .collect();
+    if let Some(version) = installed_version.filter(|version| !version.is_empty()) {
+        let marker = format!("-{version}");
+        if let Some(index) = candidates.iter().position(|(name, _)| {
+            name.split_once(&marker)
+                .is_some_and(|(_, rest)| rest.is_empty() || rest.starts_with(['-', '.']))
+        }) {
+            return Some(candidates.swap_remove(index).1);
+        }
+    }
+    candidates.sort_by_key(|(name, _)| folder_version(name));
+    candidates.pop().map(|(_, path)| path)
+}
+
+/// `[9, 7, 4]` from `mysql-9.7.4-winx64`; empty when the name has no version.
+fn folder_version(name: &str) -> Vec<u64> {
+    name.split('-')
+        .find(|part| part.starts_with(|c: char| c.is_ascii_digit()))
+        .map(|version| {
+            version
+                .split('.')
+                .map_while(|number| number.parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Detect PostgreSQL server binary based on common archive layouts.
@@ -711,6 +668,38 @@ mod tests {
     use super::*;
     use std::fs::File;
     use std::io::Write;
+
+    #[test]
+    fn mysql_folder_follows_the_installed_version_then_the_newest() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in [
+            "mysql-8.4.9-winx64",
+            "mysql-9.7.4-winx64",
+            "mysql-9.10.1-winx64",
+        ] {
+            let bin = dir.path().join(folder).join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            fs::write(bin.join("mysqld"), "").unwrap();
+        }
+        let binaries = ["mysqld".to_string()];
+        let pick = |installed| {
+            pick_versioned_binary(dir.path(), "mysql", &binaries, installed)
+                .unwrap()
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        assert_eq!(pick(Some("9.7.4")), "mysql-9.7.4-winx64");
+        assert_eq!(pick(Some("8.4.9")), "mysql-8.4.9-winx64");
+        // Numeric, not string, order: 9.10 is newer than 9.7.
+        assert_eq!(pick(None), "mysql-9.10.1-winx64");
+        assert_eq!(pick(Some("7.0.0")), "mysql-9.10.1-winx64");
+    }
     use std::path::{Path, PathBuf};
     use tempfile::TempDir;
 

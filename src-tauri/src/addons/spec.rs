@@ -139,10 +139,23 @@ pub const S3_REGION: &str = "us-east-1";
 
 /// Centrifugo development config: no tokens, no API key, open admin UI.
 /// Safe only because it listens on 127.0.0.1.
+const CENTRIFUGO_ALLOWED_ORIGINS: [&str; 6] = [
+    "http://localhost",
+    "http://localhost:*",
+    "http://127.0.0.1",
+    "http://127.0.0.1:*",
+    "http://*.localhost",
+    "http://*.localhost:*",
+];
+
 pub fn centrifugo_config(port: u16) -> String {
     serde_json::json!({
         "http_server": { "address": "127.0.0.1", "port": port },
-        "client": { "insecure": true, "allowed_origins": ["*"] },
+        // Insecure mode skips tokens, so the origin check is the only thing
+        // that keeps a random web page in the same browser from connecting.
+        // Local pages on any port (CHAMP's sites, Vite and similar dev
+        // servers) are allowed; Centrifugo matches these as globs.
+        "client": { "insecure": true, "allowed_origins": CENTRIFUGO_ALLOWED_ORIGINS },
         "http_api": { "insecure": true },
         "admin": { "enabled": true, "insecure": true },
     })

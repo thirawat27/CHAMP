@@ -201,12 +201,26 @@ pub(super) fn list_databases(engine: ServiceType, port: u16) -> Result<Value, St
 
 pub(super) fn create_database(engine: ServiceType, port: u16, name: &str) -> Result<Value, String> {
     validate_database_name(name)?;
-    let existed = list(engine, port)?.iter().any(|db| db == name);
+    // MySQL on Windows and macOS stores database names lower-cased
+    // (lower_case_table_names 1/2), so `MyApp` already exists as `myapp`
+    // there; PostgreSQL's quoted names and MySQL on Linux are exact.
+    let names_ignore_case = engine == ServiceType::MySQL && !cfg!(target_os = "linux");
+    let existed = list(engine, port)?.iter().any(|db| {
+        if names_ignore_case {
+            db.eq_ignore_ascii_case(name)
+        } else {
+            db == name
+        }
+    });
     if !existed {
         let sql = if engine == ServiceType::PostgreSQL {
             format!("CREATE DATABASE \"{name}\"")
         } else {
-            format!("CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+            // IF NOT EXISTS: the server's own name rules decide, so a repeat
+            // call stays idempotent whatever the case setting.
+            format!(
+                "CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+            )
         };
         run_sql(engine, port, &sql)?;
     }

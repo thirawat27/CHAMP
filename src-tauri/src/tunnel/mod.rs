@@ -179,13 +179,14 @@ pub async fn start_https_tunnel(web_port: u16) -> Result<HttpsTunnelStatus, Stri
 
 pub fn stop_https_tunnel() -> Result<HttpsTunnelStatus, String> {
     STOP_GENERATION.fetch_add(1, Ordering::SeqCst);
-    let mut runtime = lock_runtime();
-
-    if let Some(mut child) = runtime.child.take() {
+    // Kill and reap outside the lock, so status reads never wait on it.
+    let child = lock_runtime().child.take();
+    if let Some(mut child) = child {
         let _ = child.kill();
         let _ = child.wait();
     }
 
+    let mut runtime = lock_runtime();
     runtime.status.running = false;
     runtime.status.pid = None;
     runtime.status.url = None;

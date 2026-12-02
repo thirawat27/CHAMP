@@ -28,6 +28,7 @@ mod rank;
 const MODEL_NAME: &str = "potion-base-8M";
 const MODEL_PARAMETERS: &str = "7.6M";
 
+#[derive(Clone, Copy)]
 struct ModelFile {
     name: &'static str,
     size: u64,
@@ -123,6 +124,23 @@ struct LoadedModel {
 
 static LOADED_MODEL: Mutex<Option<Arc<LoadedModel>>> = Mutex::new(None);
 static DOWNLOADING: AtomicBool = AtomicBool::new(false);
+
+/// Holds `DOWNLOADING` for one download. Cleared on drop, so a panic or an
+/// early return cannot leave the flag set (which blocked retry and remove
+/// until restart).
+struct DownloadingGuard;
+
+impl DownloadingGuard {
+    fn acquire() -> Option<Self> {
+        (!DOWNLOADING.swap(true, Ordering::SeqCst)).then_some(Self)
+    }
+}
+
+impl Drop for DownloadingGuard {
+    fn drop(&mut self) {
+        DOWNLOADING.store(false, Ordering::SeqCst);
+    }
+}
 
 pub(crate) fn service_log_files(service: ServiceType, logs_dir: &Path) -> Vec<PathBuf> {
     let names: &[&str] = match service {
@@ -272,14 +290,14 @@ pub async fn get_log_doctor_status() -> LogDoctorStatus {
 /// Download and verify the optional semantic model.
 #[tauri::command]
 pub async fn download_log_doctor_model(app: AppHandle) -> Result<LogDoctorStatus, String> {
-    if DOWNLOADING.swap(true, Ordering::SeqCst) {
+    let Some(downloading) = DownloadingGuard::acquire() else {
         return Err("The Log Doctor model is already downloading".to_string());
-    }
+    };
     if let Ok(marker) = declined_marker() {
         let _ = fs::remove_file(marker);
     }
     let result = download_model(&app).await;
-    DOWNLOADING.store(false, Ordering::SeqCst);
+    drop(downloading);
     // Other open views follow the status event, like the background download.
     let _ = app.emit("log-doctor-status", status());
     result.map(|_| status())
@@ -292,14 +310,17 @@ pub fn spawn_default_model_download(app: AppHandle) {
     let declined = declined_marker()
         .map(|marker| marker.exists())
         .unwrap_or(true);
-    if installed || declined || DOWNLOADING.swap(true, Ordering::SeqCst) {
+    if installed || declined {
         return;
     }
+    let Some(downloading) = DownloadingGuard::acquire() else {
+        return;
+    };
     tauri::async_runtime::spawn(async move {
         if let Err(error) = download_model(&app).await {
             eprintln!("Log Doctor: automatic model download failed: {}", error);
         }
-        DOWNLOADING.store(false, Ordering::SeqCst);
+        drop(downloading);
         let _ = app.emit("log-doctor-status", status());
     });
 }

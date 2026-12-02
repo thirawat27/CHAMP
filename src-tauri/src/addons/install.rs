@@ -2,11 +2,9 @@
 
 use super::catalog::{AddonDownload, ArchiveFormat};
 use super::AddonKind;
-use sha2::{Digest, Sha256};
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 /// The largest add-on (Meilisearch, about 350 MB) is well under this; a bigger
 /// body is not the release.
@@ -91,12 +89,8 @@ pub(super) async fn install(
     let root = addons_runtime_dir(runtime_dir);
     fs::create_dir_all(&root).map_err(|e| format!("Failed to create add-on folder: {}", e))?;
 
-    let archive = root.join(format!(".{}-download.part", kind.key()));
-    let downloaded = download_verified(kind, &download, &archive, &progress).await;
-    if let Err(error) = downloaded {
-        let _ = fs::remove_file(&archive);
-        return Err(error);
-    }
+    let archive = root.join(format!(".{}-download", kind.key()));
+    download_archive(kind, &download, &archive, &progress).await?;
 
     let staging = root.join(format!(".{}-staging", kind.key()));
     let final_dir = install_dir(runtime_dir, kind);
@@ -138,102 +132,46 @@ pub(super) async fn install(
         })
 }
 
-async fn download_verified(
+/// Download the archive, checked against the pinned SHA-256 before anything
+/// is unpacked.
+async fn download_archive(
     kind: AddonKind,
     download: &AddonDownload,
     archive: &Path,
     progress: &impl Fn(u8),
 ) -> Result<(), String> {
-    let client = reqwest::Client::builder()
-        .user_agent(concat!(
-            "CHAMP-Addon-Installer/",
-            env!("CARGO_PKG_VERSION"),
-            " (+https://github.com/thirawat27/CHAMP)"
-        ))
-        .connect_timeout(Duration::from_secs(20))
-        // A stalled transfer must not leave the Install button busy forever.
-        .read_timeout(Duration::from_secs(60))
-        .https_only(true)
-        .build()
-        .map_err(|e| format!("Failed to create HTTP client: {}", e))?;
-
-    let mut response = client
-        .get(download.url)
-        .send()
-        .await
-        .and_then(|response| response.error_for_status())
-        .map_err(|e| format!("Failed to download {}: {}", kind.display_name(), e))?;
-
-    let is_html = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.contains("text/html"));
-    if is_html {
-        return Err(format!(
-            "The {} download returned a web page instead of an archive.",
-            kind.display_name()
-        ));
-    }
-    let total = response.content_length().unwrap_or(0);
-    if total > MAX_DOWNLOAD_BYTES {
-        return Err(format!(
-            "The {} download is unexpectedly large ({} bytes).",
-            kind.display_name(),
-            total
-        ));
-    }
-
-    let mut file =
-        File::create(archive).map_err(|e| format!("Failed to save the download: {}", e))?;
-    let mut hasher = Sha256::new();
-    let mut received: u64 = 0;
-    let mut last_percent = 0_u8;
-    progress(0);
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|e| format!("Failed to download {}: {}", kind.display_name(), e))?
-    {
-        received += chunk.len() as u64;
-        if received > MAX_DOWNLOAD_BYTES {
-            return Err(format!(
-                "The {} download is larger than expected; stopped.",
-                kind.display_name()
-            ));
-        }
-        hasher.update(&chunk);
-        file.write_all(&chunk)
-            .map_err(|e| format!("Failed to save the download: {}", e))?;
-        // Leave the last few percent for verification and unpacking. An
-        // unknown length (0) shows no percentage instead of dividing by zero.
-        if let Some(percent) = (received * 95).checked_div(total) {
-            let percent = percent.min(95) as u8;
-            if percent != last_percent {
+    let client = crate::download::client(concat!(
+        "CHAMP-Addon-Installer/",
+        env!("CARGO_PKG_VERSION"),
+        " (+https://github.com/thirawat27/CHAMP)"
+    ))?;
+    let mut last_percent = None;
+    crate::download::download_verified(
+        &client,
+        download.url,
+        archive,
+        kind.display_name(),
+        &crate::download::Expected {
+            sha256: Some(download.sha256),
+            size: None,
+            max_bytes: MAX_DOWNLOAD_BYTES,
+        },
+        |received, total| {
+            // Leave the last few percent for unpacking. An unknown length (0)
+            // shows no percentage instead of dividing by zero.
+            let percent = if received == 0 {
+                Some(0)
+            } else {
+                (received * 95).checked_div(total).map(|p| p.min(95) as u8)
+            };
+            if percent.is_some() && percent != last_percent {
                 last_percent = percent;
-                progress(percent);
+                progress(percent.unwrap_or(0));
             }
-        }
-    }
-    file.flush()
-        .map_err(|e| format!("Failed to save the download: {}", e))?;
-    drop(file);
-
-    let actual = hex::encode(hasher.finalize());
-    verify_checksum(kind, &actual, download.sha256)
-}
-
-pub(super) fn verify_checksum(kind: AddonKind, actual: &str, expected: &str) -> Result<(), String> {
-    if actual.eq_ignore_ascii_case(expected) {
-        Ok(())
-    } else {
-        Err(format!(
-            "Checksum verification failed for {}.\nExpected: {}\nActual: {}\n\nThe download may be corrupted or tampered with, so it was not installed.",
-            kind.display_name(),
-            expected,
-            actual
-        ))
-    }
+        },
+    )
+    .await
+    .map(|_| ())
 }
 
 pub(super) fn unpack_into_staging(
@@ -303,28 +241,16 @@ pub(super) fn swap_in(staging: &Path, final_dir: &Path) -> Result<(), String> {
     if backup.exists() {
         let _ = fs::remove_dir_all(&backup);
     }
-    let had_previous = final_dir.exists();
-    if had_previous {
-        fs::rename(final_dir, &backup).map_err(|e| {
-            format!(
-                "Failed to replace {} (stop the service and try again): {}",
-                final_dir.display(),
-                e
-            )
-        })?;
-    }
-    if let Err(error) = fs::rename(staging, final_dir) {
-        if had_previous {
-            let _ = fs::rename(&backup, final_dir);
-        }
-        return Err(format!(
-            "Failed to install {}: {}",
+    crate::fs_util::replace_dir(staging, final_dir, &backup).map_err(|error| match error {
+        crate::fs_util::ReplaceDirError::MoveOld(e) => format!(
+            "Failed to replace {} (stop the service and try again): {}",
             final_dir.display(),
-            error
-        ));
-    }
-    if had_previous {
-        let _ = fs::remove_dir_all(&backup);
-    }
+            e
+        ),
+        crate::fs_util::ReplaceDirError::MoveNew(e) => {
+            format!("Failed to install {}: {}", final_dir.display(), e)
+        }
+    })?;
+    let _ = fs::remove_dir_all(&backup);
     Ok(())
 }

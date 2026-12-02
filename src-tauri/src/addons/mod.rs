@@ -218,6 +218,23 @@ fn data_dir(id: &AddonId, paths: &AppDataPaths) -> PathBuf {
 }
 
 /// The configured ports of `kind`, in spec order (the primary one first).
+/// Longest id a custom add-on or background task may have.
+const MAX_ID_LEN: usize = 32;
+
+/// A custom add-on or background task id: a lowercase letter first, then
+/// lowercase letters, digits, or inner hyphens. It becomes a folder and log
+/// file name, so nothing else is allowed.
+fn valid_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= MAX_ID_LEN
+        && bytes[0].is_ascii_lowercase()
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+        && bytes[bytes.len() - 1] != b'-'
+}
+
 pub(super) fn ports_for(kind: AddonKind, settings: &AddonSettings) -> Vec<u16> {
     spec(kind)
         .ports
@@ -689,7 +706,7 @@ fn apply_change(
             }
         }
     }
-    next.validate().map_err(|errors| errors.join("; "))?;
+    next.check()?;
     *settings = next;
     Ok(())
 }
@@ -774,19 +791,24 @@ pub async fn install_addon(kind: AddonKind, app: AppHandle) -> Result<Vec<AddonS
     }
 
     let progress_app = app.clone();
-    install::install(
+    let installed = install::install(
         kind,
         package.version,
         download,
         &paths.runtime_dir,
         move |percent| emit_progress(&progress_app, kind, percent),
     )
-    .await?;
+    .await;
 
-    runtime::clear_error(kind.key());
+    if installed.is_ok() {
+        runtime::clear_error(kind.key());
+    }
+    // A failed install swaps nothing in, so the old copy is still there:
+    // bring it back up either way instead of leaving it stopped.
     if was_running {
         let _ = tauri::async_runtime::spawn_blocking(move || start_blocking(kind.key())).await;
     }
+    installed?;
     if kind == AddonKind::Mailpit && AppSettings::load().addons.enabled(kind.key()) {
         restart_php_if_running(&app).await;
     }

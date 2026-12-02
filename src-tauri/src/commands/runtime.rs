@@ -125,7 +125,6 @@ pub async fn get_installed_versions() -> Result<std::collections::HashMap<String
     let mut versions = std::collections::HashMap::new();
     for component in [
         "caddy",
-        "php",
         "mysql",
         "postgresql",
         "adminer",
@@ -136,6 +135,13 @@ pub async fn get_installed_versions() -> Result<std::collections::HashMap<String
         if let Some(version) = read_marker_version(&marker_file) {
             versions.insert(component.to_string(), version);
         }
+    }
+    // The active branch, not whichever was installed last.
+    let active_php = crate::config::AppSettings::load().package_selection.php;
+    if let Some(version) =
+        crate::runtime::downloader::installed_php_version(&runtime_dir, &active_php)
+    {
+        versions.insert("php".to_string(), version);
     }
 
     // Caddy is not package-selectable; fall back to the catalog version.

@@ -9,13 +9,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
+import { AUTO_CHECK_INTERVAL_MS } from "../constants";
 import { isTauriRuntime } from "../utils/tauri";
 
 type UpdatePhase =
   "idle" | "checking" | "available" | "current" | "unpublished" | "installing" | "error";
 
 const LAST_CHECK_KEY = "champ:last-update-check";
-const AUTO_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 interface UpdateState {
   phase: UpdatePhase;
@@ -81,6 +81,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
     const update = get().update;
     if (!update) return;
     set({ phase: "installing", progress: null, error: null });
+    let prepared = false;
     try {
       let total = 0;
       let downloaded = 0;
@@ -95,10 +96,17 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
       // The installer replaces the app, so stop every service first. Only now:
       // a failed download must leave the running stack alone.
       await invoke("prepare_for_update");
+      prepared = true;
       await update.install();
       await relaunch();
     } catch (error) {
       set({ phase: "error", error: String(error), progress: null });
+      // The app was not replaced: bring back what prepare_for_update stopped.
+      if (prepared) {
+        await invoke("resume_after_failed_update").catch((resumeError) =>
+          console.warn("Could not restart services after a failed update:", resumeError)
+        );
+      }
     }
   },
 

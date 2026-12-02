@@ -53,7 +53,14 @@ pub fn spawn_terminal(
         quote(&path_env.to_string_lossy()),
         phprc,
     );
-    let script_path = std::env::temp_dir().join("champ-terminal.command");
+    // `open` returns before Terminal reads the script, so a shared name lets a
+    // second quick launch overwrite the first one's folder. One file per call.
+    static LAUNCHES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let launch = LAUNCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let script_path = std::env::temp_dir().join(format!(
+        "champ-terminal-{}-{launch}.command",
+        std::process::id()
+    ));
     fs::write(&script_path, script)
         .map_err(|e| format!("Failed to prepare terminal script: {}", e))?;
     fs::set_permissions(&script_path, fs::Permissions::from_mode(0o755))
@@ -92,7 +99,14 @@ pub fn spawn_terminal(
             command.env("PHPRC", phprc);
         }
         match command.spawn() {
-            Ok(_) => return Ok(()),
+            Ok(mut child) => {
+                // Reap it when the window closes; a dropped Child is a zombie
+                // until CHAMP exits.
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return Ok(());
+            }
             Err(e) => last_error = format!("{}: {}", terminal, e),
         }
     }

@@ -1,6 +1,5 @@
 /// Port detection and allocation
 use std::net::{TcpListener, TcpStream};
-use std::time::Duration;
 
 /// Check if a port is available (not in use by any service)
 ///
@@ -17,7 +16,12 @@ pub fn is_port_available(port: u16) -> bool {
     let addr = format!("127.0.0.1:{}", port);
 
     // First, try to connect - if we can connect, something is listening
-    if TcpStream::connect_timeout(&addr.parse().unwrap(), Duration::from_millis(100)).is_ok() {
+    if TcpStream::connect_timeout(
+        &addr.parse().unwrap(),
+        crate::constants::port_check_timeout(),
+    )
+    .is_ok()
+    {
         return false; // Port is in use
     }
 

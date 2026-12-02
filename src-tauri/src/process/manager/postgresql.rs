@@ -2,9 +2,9 @@
 
 use super::database::{
     prepare_init_staging_dir, promote_init_staging_dir, stop_process_holding_data_dir,
-    wait_port_accepting,
+    wait_for_database_init, wait_port_accepting,
 };
-use super::logs::{format_process_exit_error, open_log_file_with_retry, LogOutput};
+use super::logs::{open_log_file_with_retry, LogOutput};
 use super::platform::stop_runtime_processes_by_executable;
 use super::platform::{configure_no_window, find_process_ids_by_executable, process_exists};
 use super::ports::{port_can_bind, tcp_port_accepts, wait_for_port_release};
@@ -130,18 +130,13 @@ pub(super) fn initialize_postgresql_data_dir(paths: &RuntimePaths) -> Result<(),
         .arg("UTF8")
         .log_output_to(init_log_file, "PostgreSQL init")?;
 
-    let status = cmd
-        .status()
+    // Bounded like MySQL's init: this runs under the process-manager lock, so
+    // a hung initdb (antivirus, locale probe) would block every other command.
+    let mut child = cmd
+        .spawn()
         .map_err(|e| format!("Failed to initialize PostgreSQL data directory: {}", e))?;
-    if status.success() {
-        return promote_init_staging_dir(&staging_dir, &paths.postgresql_data_dir);
-    }
-
-    Err(format_process_exit_error(
-        "PostgreSQL initialization failed",
-        status,
-        Some(&init_log_path),
-    ))
+    wait_for_database_init(&mut child, &init_log_path, "PostgreSQL")?;
+    promote_init_staging_dir(&staging_dir, &paths.postgresql_data_dir)
 }
 
 pub(super) fn cleanup_stale_postgresql_pid(paths: &RuntimePaths) {
