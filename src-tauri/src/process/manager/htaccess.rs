@@ -838,7 +838,9 @@ pub(super) fn strip_htaccess_comment(line: &str) -> String {
 pub(super) fn request_prefix_from_relative_path(relative_dir: &Path) -> String {
     let parts: Vec<String> = relative_dir
         .components()
-        .map(|component| component.as_os_str().to_string_lossy().replace('\\', "/"))
+        // A component never holds a separator; on Unix `\` is an ordinary
+        // name character and must stay part of the folder name.
+        .map(|component| component.as_os_str().to_string_lossy().into_owned())
         .filter(|part| !part.is_empty())
         .collect();
 
@@ -853,12 +855,7 @@ pub(super) fn project_prefix_from_relative_path(relative_dir: &Path) -> String {
     relative_dir
         .components()
         .next()
-        .map(|component| {
-            format!(
-                "/{}",
-                component.as_os_str().to_string_lossy().replace('\\', "/")
-            )
-        })
+        .map(|component| format!("/{}", component.as_os_str().to_string_lossy()))
         .unwrap_or_else(|| "/".to_string())
 }
 
