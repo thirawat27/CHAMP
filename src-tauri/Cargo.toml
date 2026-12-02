@@ -1,6 +1,6 @@
 [package]
 name = "champ"
-version = "2.2.1"
+version = "2.3.0"
 description = "CHAMP - Caddy + HTTP(S) + Adminer + MySQL + PHP"
 authors = ["Thirawat Sinlapasomsak"]
 edition = "2021"

@@ -3,7 +3,43 @@
 All notable changes to CHAMP. Versions follow [Semantic Versioning](https://semver.org/);
 the format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [2.3.0] - 2026-12-02
+
+phpMyAdmin and Adminer open already signed in, Adminer gets a royal purple theme,
+installs always fetch the newest upstream release on LTS or mature lines, and
+a broad reliability and security pass across the stack.
+
+### Added
+
+- **A new look for Adminer: royal purple and gold.** A royal purple side
+  panel stays in place while the page scrolls, with icons for SQL command,
+  Import, Export, and Create table, and a gold bar on the open table. A
+  table's views (Select data, Show structure, Alter table, New item) form
+  one switch. The main action is purple, Delete/Drop/Truncate are red, data
+  tables have a sticky header and monospace values, NULL is greyed out,
+  collapsed sections (Select, Search, Sort) show as "+" toggles, a green dot
+  shows who is signed in, and the login page is a centered card. Light and
+  dark mode follow the system, and CHAMP's own fonts (IBM Plex Sans Thai,
+  Bai Jamjuree, IBM Plex Mono) ship with it, so it works offline. It is a
+  plain stylesheet Adminer loads by itself (`adminer.css`), so Adminer
+  updates keep working; anything a new Adminer renames falls back to
+  Adminer's own look.
+- **phpMyAdmin signs in on its own.** On this computer phpMyAdmin opens
+  straight to the databases as `root`, with no login form. Requests from
+  anywhere else (HTTPS Preview, another machine, a proxy) still get the
+  normal login form, and Caddy keeps refusing them before that (403).
+- **Always the newest release, on safe lines.** Caddy, PHP, MySQL,
+  PostgreSQL, phpMyAdmin, Adminer, ngrok, and the add-ons resolve the newest
+  upstream release before every install, with SHA-256 where upstream
+  publishes one; a failed lookup keeps the last known entry. MySQL offers
+  only supported LTS lines and defaults to the newest one. PHP, PostgreSQL,
+  and Caddy, which publish no LTS, default to the newest line that has had a
+  patch release, so a brand-new x.y.0 waits.
+- **`.htaccess` deny rules beyond "Deny from all".** `<Files>` /
+  `<FilesMatch>` denies and unconditional `RewriteRule … [F]/[G]` become
+  case-insensitive 403s on both the path site and project domains, front
+  controllers keep `$N` captures and `[QSA]`, and Caddy reloads by itself
+  when `.htaccess` files or `public/` roots change.
 
 ### Fixed
 
@@ -11,11 +47,51 @@ the format follows [Keep a Changelog](https://keepachangelog.com/).
   does not support accessing a database without a password." Caddy adds
   `X-Forwarded-*` headers to every request it hands to PHP, and CHAMP's
   Adminer wrapper read their mere presence as HTTPS Preview, so it never
-  applied the passwordless local sign-in. The wrapper now checks that those
-  headers carry local values; HTTPS Preview and other forwarded requests are
-  still refused by Caddy (403). The prefill and auto-submit step aside if a
-  future Adminer renames a helper they use, so an Adminer update cannot break
-  the sign-in, and new tests run the wrapper in PHP.
+  applied the passwordless local sign-in. Adminer and phpMyAdmin now share
+  one check that those headers carry local values. The prefill and
+  auto-submit step aside if a future Adminer renames a helper they use, so
+  an Adminer update cannot break the sign-in. New tests run both tools'
+  generated PHP.
+- phpMyAdmin never downloaded on a database-tool switch.
+- 22 edge cases found by new tests: `.htaccess` translation, tar symlink
+  chains, php.ini quoting, logfmt parsing, byte formatting, argument
+  splitting, bucket names, and settings validation. On Linux and macOS a
+  backslash in a folder name is kept instead of becoming a path separator.
+- Every exit request (including Cmd+Q) runs the normal shutdown; a stale
+  PHP-FPM port is reclaimed; adopted PIDs are verified before they are
+  stopped; services come back after a failed update install.
+- Settings: a read error no longer resets every setting; merged settings are
+  validated on save and keep the ngrok domain and HTTPS port; agent
+  connector changes apply one at a time.
+- Runtime installs run one at a time, use a read timeout instead of a
+  15-minute total cap, clean up partial files, and restart an add-on after a
+  failed reinstall. PHP markers track the branch actually installed; MySQL
+  reinstalls on a release-line change.
+- Background tasks stop together with their child processes and never start
+  a second copy after a failed stop. PostgreSQL initdb has a timeout. PHP
+  errors go to the rotated `php-errors.log` on every platform.
+- The dashboard refreshes settings and add-ons after agent actions, the
+  latest status response wins, Ctrl+, cannot close Settings mid-save, and
+  update checks wait for settings.
+
+### Security
+
+- Secrets (agent token, ngrok authtoken) get an owner+SYSTEM-only ACL on
+  Windows.
+- Archives: tar symlinks and hard links that point outside the destination
+  are refused.
+- The checksum lookup resolves the same version as the download URL.
+- Data-folder paths Caddy would misread (`{`, `}`, `"`) are refused.
+- Centrifugo accepts local origins only.
+- MCP connector: protocol-version header check, batch and notification
+  handling, a 45 s tool deadline, a header read timeout, a connection cap,
+  and a case-insensitive bearer scheme.
+
+### Changed
+
+- One verified download path for add-ons, the Log Doctor model, and ngrok;
+  Caddyfile generation split up and deduplicated; MySQL detection unified;
+  dead code and unused translation keys removed.
 
 ## [2.2.1] - 2026-12-01
 
