@@ -1,6 +1,6 @@
 //! Side-by-side PHP versions.
 
-use super::runtime::{downloader_for, progress_emitter};
+use super::runtime::{install_downloader, progress_emitter};
 use crate::config::AppSettings;
 use crate::process::runner::run_with_manager;
 use crate::process::{ServiceMap, ServiceState, ServiceType};
@@ -123,6 +123,9 @@ pub async fn switch_php_version(php_id: String, app: AppHandle) -> Result<Servic
     .await?
 }
 
+/// Everything but PHP, for `download_php_version`.
+const PHP_ONLY_SKIP: &[&str] = &["caddy", "mysql", "postgresql", "adminer", "phpmyadmin"];
+
 #[tauri::command]
 /// Install (or update to) the newest patch release of a PHP branch.
 ///
@@ -130,22 +133,19 @@ pub async fn switch_php_version(php_id: String, app: AppHandle) -> Result<Servic
 /// the branch being updated is the active one, PHP-FPM and Caddy are stopped
 /// while its files are replaced and started again afterwards.
 pub async fn download_php_version(php_id: String, app: AppHandle) -> Result<String, String> {
-    // Best effort: offline installs fall back to the cached catalog.
-    if let Err(error) = crate::runtime::packages::refresh_php_catalog().await {
-        eprintln!(
-            "PHP catalog refresh failed, using cached catalog: {}",
-            error
-        );
-    }
+    let mut selection = AppSettings::load().package_selection;
+    let is_active = selection.php == php_id;
+    selection.php = php_id.clone();
+    selection.validate_path_ids()?;
 
+    // Refreshes the PHP catalog first (best effort: offline installs use the
+    // last known catalog), and before services stop, so they are not down
+    // while upstream is asked.
+    let downloader = install_downloader(selection, PHP_ONLY_SKIP).await;
     let packages = crate::runtime::packages::get_available_packages();
     if !packages.php.iter().any(|package| package.id == php_id) {
         return Err(format!("Unknown PHP version: {}", php_id));
     }
-
-    let mut selection = AppSettings::load().package_selection;
-    let is_active = selection.php == php_id;
-    selection.php = php_id;
 
     let (php_was_running, caddy_was_running) = if is_active {
         run_with_manager(&app, |manager| {
@@ -164,11 +164,8 @@ pub async fn download_php_version(php_id: String, app: AppHandle) -> Result<Stri
         (false, false)
     };
 
-    let result = downloader_for(selection)
-        .download_all_with_skip(
-            progress_emitter(&app),
-            &["caddy", "mysql", "postgresql", "adminer", "phpmyadmin"],
-        )
+    let result = downloader
+        .download_all_with_skip(progress_emitter(&app), PHP_ONLY_SKIP)
         .await;
 
     if php_was_running || caddy_was_running {

@@ -7,7 +7,9 @@ use std::sync::{OnceLock, RwLock};
 
 mod catalog;
 
-pub use catalog::{mysql_archive_url, refresh_php_catalog, refresh_runtime_catalog};
+pub use catalog::{
+    mysql_archive_url, refresh_for_install, refresh_php_catalog, refresh_runtime_catalog,
+};
 
 const EMBEDDED_RUNTIME_CONFIG: &str = include_str!("../../../runtime-config.json");
 

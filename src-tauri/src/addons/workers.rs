@@ -52,7 +52,7 @@ fn script_inside(project_dir: &Path, script: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-pub(super) fn validate(worker: &ProjectWorker, projects_dir: &Path) -> Result<PathBuf, String> {
+pub(crate) fn validate(worker: &ProjectWorker, projects_dir: &Path) -> Result<PathBuf, String> {
     if !valid_id(&worker.id) {
         return Err(format!(
             "Invalid id `{}`. Use up to 32 lowercase letters, digits, or hyphens, starting with a letter (for example `queue`).",

@@ -33,7 +33,7 @@ struct StaticListingEntry {
 }
 
 /// Numeric version segments, ignoring a rebuild suffix ("8.5.12-1" -> [8, 5, 12]).
-fn version_key(version: &str) -> Vec<u32> {
+pub(crate) fn version_key(version: &str) -> Vec<u32> {
     version
         .split('-')
         .next()

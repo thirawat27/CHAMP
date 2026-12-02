@@ -538,8 +538,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         kind: "steps",
         items: [
           l(
-            "กด ติดตั้ง ที่บริการที่ต้องการ CHAMP ดาวน์โหลดเวอร์ชันที่ตรึงไว้และตรวจ SHA-256 ก่อนติดตั้ง",
-            "Press Install on the add-on you want. CHAMP downloads a pinned version and checks its SHA-256 before installing it."
+            "กด ติดตั้ง ที่บริการที่ต้องการ CHAMP ดาวน์โหลดรุ่นล่าสุดจาก GitHub และตรวจ SHA-256 ก่อนติดตั้ง เมื่อมีรุ่นใหม่กว่าที่ติดตั้งไว้ จะมีปุ่ม อัปเดตเป็น ให้กด",
+            "Press Install on the add-on you want. CHAMP downloads the newest release from GitHub and checks its SHA-256 before installing it. When a newer release is out, an Update to button appears."
           ),
           l(
             "ติ๊ก เริ่มพร้อมสแต็ก ตัวที่ติ๊กไว้จะเริ่มและหยุดพร้อมปุ่ม เริ่มทั้งหมด / หยุดทั้งหมด หรือกด เริ่ม เพื่อเปิดตัวเดียว",

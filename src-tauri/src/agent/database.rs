@@ -12,7 +12,7 @@ const MYSQL_SYSTEM_DATABASES: [&str; 4] =
 const POSTGRESQL_SYSTEM_DATABASES: [&str; 1] = ["postgres"];
 
 /// `engine` argument, falling back to the database selected in CHAMP.
-pub(super) fn parse_engine(args: &Value, active: ServiceType) -> Result<ServiceType, String> {
+pub(crate) fn parse_engine(args: &Value, active: ServiceType) -> Result<ServiceType, String> {
     match args.get("engine").and_then(Value::as_str) {
         None | Some("") => Ok(active),
         Some("mysql") => Ok(ServiceType::MySQL),
@@ -24,7 +24,7 @@ pub(super) fn parse_engine(args: &Value, active: ServiceType) -> Result<ServiceT
 }
 
 /// Letters, digits, and underscores only, so the name never needs escaping.
-pub(super) fn validate_database_name(name: &str) -> Result<(), String> {
+pub(crate) fn validate_database_name(name: &str) -> Result<(), String> {
     let valid = !name.is_empty()
         && name.len() <= 63
         && name
@@ -150,7 +150,7 @@ fn run_sql_in(
 }
 
 /// User databases from client output (one name per line), system ones removed.
-fn parse_database_list(engine: ServiceType, output: &str) -> Vec<String> {
+pub(crate) fn parse_database_list(engine: ServiceType, output: &str) -> Vec<String> {
     let system: &[&str] = if engine == ServiceType::PostgreSQL {
         &POSTGRESQL_SYSTEM_DATABASES
     } else {

@@ -147,7 +147,7 @@ impl RuntimeDownloader {
     }
 }
 
-pub(super) fn check_archive_format(
+pub(crate) fn check_archive_format(
     extension: &str,
     magic_bytes: &[u8],
     size: u64,
@@ -179,7 +179,7 @@ pub(super) fn check_archive_format(
 }
 
 /// Runs the checks of a fresh download on an archive already on disk.
-pub(super) fn cached_archive_is_valid(
+pub(crate) fn cached_archive_is_valid(
     archive: &Path,
     extension: &str,
     expected_checksum: Option<&str>,

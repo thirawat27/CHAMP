@@ -86,10 +86,12 @@ fn meili_url(port: u16) -> String {
     format!("http://127.0.0.1:{port}")
 }
 
-/// S3 bucket names allow lowercase letters, digits, and hyphens.
-fn bucket_name(database: &str) -> String {
-    let name: String = database
-        .trim_start_matches('_')
+/// S3 bucket names: 3-63 lowercase letters, digits, and hyphens, starting
+/// and ending with a letter or digit (folders such as `shop-` or `-` gave
+/// `shop-` and `-files` before, which S3 clients refuse).
+pub(crate) fn bucket_name(database: &str) -> String {
+    const MAX_LEN: usize = 63;
+    let mapped: String = database
         .chars()
         .map(|ch| {
             if ch.is_ascii_alphanumeric() {
@@ -99,11 +101,16 @@ fn bucket_name(database: &str) -> String {
             }
         })
         .collect();
-    if name.len() < 3 {
-        format!("{name}-files")
-    } else {
-        name
-    }
+    let name = mapped.trim_matches('-');
+    let name = match name.len() {
+        0 => "files".to_string(),
+        1 | 2 => format!("{name}-files"),
+        _ => name.to_string(),
+    };
+    // ASCII only, so byte slicing is safe.
+    name[..name.len().min(MAX_LEN)]
+        .trim_end_matches('-')
+        .to_string()
 }
 
 fn s3_aws_lines(port: u16, database: &str) -> Vec<String> {

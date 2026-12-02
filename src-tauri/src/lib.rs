@@ -4,9 +4,13 @@ mod agent;
 mod archive;
 mod commands;
 mod config;
+#[cfg(test)]
+mod config_agent_edge_tests;
 mod constants;
 mod doctor;
 mod download;
+#[cfg(test)]
+mod edge_case_tests;
 mod envprofile;
 mod fs_util;
 mod logs;
@@ -17,6 +21,7 @@ mod projects;
 mod runtime;
 mod sync_util;
 mod tunnel;
+mod upstream;
 mod xdebug;
 
 // Re-exports

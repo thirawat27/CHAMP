@@ -38,7 +38,11 @@ export interface AddonStatus {
   name: string;
   category: string;
   custom: boolean;
-  /** Version CHAMP downloads for this platform (empty for custom add-ons). */
+  /**
+   * Newest upstream release CHAMP found this session: empty until looked up
+   * (once per session, only for installed add-ons) and for custom add-ons.
+   * Install and update always take the newest release.
+   */
   version: string;
   installed_version: string | null;
   installed: boolean;
@@ -146,12 +150,38 @@ export function isValidAddonId(id: string): boolean {
   return /^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(id);
 }
 
-/** Split a typed command line into arguments (quotes group words). */
+/**
+ * Split a typed command line into arguments, shell style: quotes group words
+ * and join with what touches them (`--dir="C:\My Data"` is one argument,
+ * `--dir=C:\My Data`). A quote without its closing partner stays a literal
+ * character. Nothing else is special: no escapes, no variables.
+ */
 export function splitArgs(line: string): string[] {
   const args: string[] = [];
-  const pattern = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  for (const match of line.matchAll(pattern)) {
-    args.push(match[1] ?? match[2] ?? match[3]);
+  let current = "";
+  let inArg = false;
+  let index = 0;
+  while (index < line.length) {
+    const ch = line[index];
+    if (ch === '"' || ch === "'") {
+      const close = line.indexOf(ch, index + 1);
+      if (close !== -1) {
+        current += line.slice(index + 1, close);
+        inArg = true;
+        index = close + 1;
+        continue;
+      }
+    } else if (/\s/.test(ch)) {
+      if (inArg) args.push(current);
+      current = "";
+      inArg = false;
+      index += 1;
+      continue;
+    }
+    current += ch;
+    inArg = true;
+    index += 1;
   }
+  if (inArg) args.push(current);
   return args;
 }

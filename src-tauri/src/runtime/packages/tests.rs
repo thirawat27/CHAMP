@@ -1,5 +1,6 @@
 use super::catalog::*;
 use super::*;
+use crate::runtime::platform::Platform;
 
 #[test]
 fn empty_version_lists_are_not_a_usable_catalog() {
@@ -239,4 +240,486 @@ fn is_plausible_version_basic_cases() {
 
     // Non-digit segment.
     assert!(!is_plausible_version("8.4a"));
+}
+
+// ---------------------------------------------------------------------------
+// Upstream refresh: parsers, planning, and merging (fixtures, no network)
+// ---------------------------------------------------------------------------
+
+/// Shape of `api.github.com/repos/mysql/mysql-server/git/matching-refs/tags/mysql-`.
+const MYSQL_REFS: &str = r#"[
+  {"ref": "refs/tags/mysql-5.7.44", "object": {"sha": "a", "type": "commit"}},
+  {"ref": "refs/tags/mysql-8.4.0-fc40", "object": {"sha": "b", "type": "commit"}},
+  {"ref": "refs/tags/mysql-8.4.1-labs-mrs8-preview-release", "object": {"sha": "c", "type": "commit"}},
+  {"ref": "refs/tags/mysql-8.4.9", "object": {"sha": "d", "type": "commit"}},
+  {"ref": "refs/tags/mysql-8.4.10", "object": {"sha": "e", "type": "commit"}},
+  {"ref": "refs/tags/mysql-8.4.13", "object": {"sha": "f", "type": "commit"}},
+  {"ref": "refs/tags/mysql-8.4.13.1", "object": {"sha": "g", "type": "commit"}},
+  {"ref": "refs/tags/mysql-9.5.2-respin", "object": {"sha": "h", "type": "commit"}},
+  {"ref": "refs/tags/mysql-9.6.0", "object": {"sha": "i", "type": "commit"}},
+  {"ref": "refs/tags/mysql-9.6.1", "object": {"sha": "j", "type": "commit"}},
+  {"ref": "refs/tags/mysql-9.7.2", "object": {"sha": "k", "type": "commit"}},
+  {"ref": "refs/tags/mysql-9.7.4", "object": {"sha": "l", "type": "commit"}},
+  {"ref": "refs/tags/mysql-9.7.4.1", "object": {"sha": "m", "type": "commit"}},
+  {"ref": "refs/tags/mysql-26.7.0", "object": {"sha": "n", "type": "commit"}},
+  {"ref": "refs/tags/mysql-26.10.0", "object": {"sha": "o", "type": "commit"}},
+  {"ref": "refs/tags/mysql-cluster-26.10.0.1", "object": {"sha": "p", "type": "commit"}},
+  {"ref": "refs/tags/mysql-../../evil.1", "object": {"sha": "q", "type": "commit"}}
+]"#;
+
+#[test]
+fn mysql_tags_group_into_release_lines_newest_first() {
+    let releases = mysql_releases_from_refs(MYSQL_REFS);
+    assert_eq!(
+        releases.get("8.4").unwrap(),
+        &["8.4.13.1", "8.4.13", "8.4.10", "8.4.9"]
+    );
+    assert_eq!(releases.get("9.7").unwrap(), &["9.7.4.1", "9.7.4", "9.7.2"]);
+    assert_eq!(releases.get("26.10").unwrap(), &["26.10.0"]);
+    // Respins, previews, cluster tags, and junk are not releases.
+    assert!(!releases.contains_key("9.5"));
+    assert!(releases.keys().all(|line| is_safe_path_segment(line)));
+}
+
+#[test]
+fn malformed_mysql_tag_answers_give_no_releases() {
+    for page in [
+        "",
+        "<html>Technical Difficulties</html>",
+        r#"{"message": "API rate limit exceeded"}"#,
+        r#"[{"ref": 5}, {"no_ref": "refs/tags/mysql-9.7.4"}]"#,
+    ] {
+        assert!(mysql_releases_from_refs(page).is_empty(), "{page}");
+    }
+}
+
+#[test]
+fn mysql_plan_offers_newest_line_known_lts_lines_and_kept_selection() {
+    let releases = mysql_releases_from_refs(MYSQL_REFS);
+    let known = embedded_default_runtime_config().binaries.mysql.versions;
+    assert!(
+        known.iter().all(|info| info.lts),
+        "embedded MySQL lines are LTS"
+    );
+
+    let plan = plan_mysql_lines(&releases, &known, &["mysql-9.6".to_string()]);
+    let ids: Vec<&str> = plan.iter().map(|line| line.id.as_str()).collect();
+    // 26.10 is newest (numeric, not text, order); 26.7 and 9.5 are not offered.
+    assert_eq!(ids, ["mysql-26.10", "mysql-9.7", "mysql-9.6", "mysql-8.4"]);
+    assert_eq!(plan[1].candidates, ["9.7.4.1", "9.7.4", "9.7.2"]);
+    assert_eq!(plan[3].candidates, ["8.4.13.1", "8.4.13", "8.4.10"]);
+}
+
+#[test]
+fn mysql_plan_keeps_a_known_line_upstream_no_longer_lists() {
+    let mut releases = mysql_releases_from_refs(MYSQL_REFS);
+    releases.remove("8.4");
+    let known = embedded_default_runtime_config().binaries.mysql.versions;
+    let plan = plan_mysql_lines(&releases, &known, &["../../x".to_string()]);
+    let line = plan.iter().find(|line| line.id == "mysql-8.4").unwrap();
+    assert!(line.candidates.is_empty());
+    assert!(plan.iter().all(|line| is_safe_path_segment(&line.id)));
+}
+
+/// Shape of `https://www.postgresql.org/versions.json`.
+const POSTGRESQL_VERSIONS: &str = r#"[
+  {"current": false, "eolDate": "2021-11-11", "latestMinor": "24", "major": "9.6", "supported": false},
+  {"current": false, "eolDate": "2026-11-12", "latestMinor": "25", "major": "14", "supported": false},
+  {"current": false, "eolDate": "2027-11-11", "latestMinor": "20", "major": "15", "supported": true},
+  {"current": false, "eolDate": "2028-11-09", "latestMinor": "16", "major": "16", "supported": true},
+  {"current": false, "eolDate": "2029-11-08", "latestMinor": "12", "major": "17", "supported": true},
+  {"current": false, "eolDate": "2030-11-14", "latestMinor": "7", "major": "18", "supported": true},
+  {"current": true, "eolDate": "2031-11-19", "latestMinor": "0", "major": "19", "supported": true}
+]"#;
+
+#[test]
+fn postgresql_majors_come_from_versions_json() {
+    let majors = postgresql_majors(POSTGRESQL_VERSIONS);
+    assert_eq!(
+        majors.len(),
+        6,
+        "9.6 has no single-number major and is skipped"
+    );
+    assert!(majors.contains(&PostgresMajor {
+        major: 18,
+        latest_minor: 7,
+        supported: true
+    }));
+    assert!(!majors.iter().find(|m| m.major == 14).unwrap().supported);
+
+    for page in [
+        "",
+        "<html></html>",
+        r#"{"major": "18"}"#,
+        r#"[{"major": "x"}]"#,
+    ] {
+        assert!(postgresql_majors(page).is_empty(), "{page}");
+    }
+}
+
+#[test]
+fn postgresql_plan_offers_newest_supported_majors_and_kept_selection() {
+    let majors = postgresql_majors(POSTGRESQL_VERSIONS);
+    let plan = plan_postgresql_lines(
+        &majors,
+        &["postgresql-15".to_string(), "postgresql-18".to_string()],
+    );
+    let ids: Vec<&str> = plan.iter().map(|line| line.id.as_str()).collect();
+    assert_eq!(ids.len(), POSTGRESQL_MAJORS_OFFERED + 1);
+    assert_eq!(
+        ids,
+        [
+            "postgresql-19",
+            "postgresql-18",
+            "postgresql-17",
+            "postgresql-15"
+        ]
+    );
+    assert_eq!(plan[0].candidates, ["19.0"]);
+    assert_eq!(plan[1].candidates, ["18.7", "18.6", "18.5"]);
+
+    // A kept major upstream does not list has nothing to try.
+    let plan = plan_postgresql_lines(&majors, &["postgresql-12".to_string()]);
+    assert!(plan
+        .iter()
+        .any(|line| line.id == "postgresql-12" && line.candidates.is_empty()));
+}
+
+#[test]
+fn database_merge_takes_found_lines_and_keeps_unresolved_known_ones() {
+    let mut versions = embedded_default_runtime_config().binaries.mysql.versions;
+    let known_84 = versions
+        .iter()
+        .find(|v| v.id == "mysql-8.4")
+        .unwrap()
+        .clone();
+
+    let changed = merge_database_lines(
+        &mut versions,
+        vec![
+            LineResult::Found(Box::new(mysql_version("26.10.0"))),
+            LineResult::Found(Box::new(mysql_version("9.7.4.1"))),
+            LineResult::Unresolved("mysql-8.4".to_string()),
+            LineResult::Unresolved("mysql-5.0".to_string()),
+        ],
+    );
+
+    assert!(changed);
+    let summary: Vec<(&str, &str, bool, bool)> = versions
+        .iter()
+        .map(|v| (v.id.as_str(), v.version.as_str(), v.selected, v.lts))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("mysql-26.10", "26.10.0", true, false),
+            ("mysql-9.7", "9.7.4.1", false, true),
+            ("mysql-8.4", known_84.version.as_str(), false, true),
+        ]
+    );
+    // Same answer again changes nothing.
+    let again = versions.clone();
+    assert!(!merge_database_lines(
+        &mut versions,
+        vec![
+            LineResult::Found(Box::new(mysql_version("26.10.0"))),
+            LineResult::Found(Box::new(mysql_version("9.7.4.1"))),
+            LineResult::Unresolved("mysql-8.4".to_string()),
+        ],
+    ));
+    assert_eq!(versions.len(), again.len());
+}
+
+#[test]
+fn database_merge_with_nothing_usable_keeps_the_catalog() {
+    let mut versions = embedded_default_runtime_config()
+        .binaries
+        .postgresql
+        .versions;
+    let before = versions.len();
+    assert!(!merge_database_lines(&mut versions, vec![]));
+    assert!(!merge_database_lines(
+        &mut versions,
+        vec![LineResult::Unresolved("postgresql-9".to_string())]
+    ));
+    assert_eq!(versions.len(), before);
+}
+
+#[test]
+fn a_component_upstream_did_not_answer_keeps_its_last_known_entries() {
+    let embedded = embedded_default_runtime_config();
+
+    // Nothing answered: the catalog (override, else embedded) is used as is.
+    let mut config = embedded.clone();
+    assert!(!apply_upstream(&mut config, Upstream::default()));
+    assert_eq!(
+        serde_json::to_value(&config).unwrap(),
+        serde_json::to_value(&embedded).unwrap()
+    );
+
+    // Only Caddy answered: Caddy moves, everything else stays.
+    let mut config = embedded.clone();
+    let upstream = Upstream {
+        caddy: Some(caddy_release(
+            "2.99.1",
+            Platform::current(),
+            &"a".repeat(64),
+        )),
+        ..Upstream::default()
+    };
+    assert!(apply_upstream(&mut config, upstream));
+    assert_eq!(config.binaries.caddy.versions[0].version, "2.99.1");
+    assert_eq!(
+        serde_json::to_value(&config.binaries.mysql).unwrap(),
+        serde_json::to_value(&embedded.binaries.mysql).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_value(&config.binaries.phpmyadmin).unwrap(),
+        serde_json::to_value(&embedded.binaries.phpmyadmin).unwrap()
+    );
+}
+
+#[test]
+fn caddy_urls_match_the_release_asset_names() {
+    let platform = Platform::current();
+    let info = caddy_release("2.11.9", platform, &"b".repeat(64));
+    let url = platform_url(&info.urls, platform).unwrap();
+    assert!(url.starts_with("https://github.com/caddyserver/caddy/releases/download/v2.11.9/"));
+    assert!(url.ends_with(&caddy_asset_name("2.11.9", platform)));
+    assert_eq!(info.checksums.for_platform(platform), Some("b".repeat(64)));
+    // Only this platform's digest was looked up.
+    let set = serde_json::to_value(&info.checksums)
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .values()
+        .filter(|value| !value.is_null())
+        .count();
+    assert_eq!(set, 1);
+}
+
+#[test]
+fn an_upstream_checksum_wins_and_a_known_one_fills_gaps() {
+    let platform = Platform::current();
+    let mut versions = vec![caddy_version("2.11.9")];
+    // Upstream now supplies a digest for the same release: it is stored.
+    assert!(replace_versions(
+        &mut versions,
+        caddy_release("2.11.9", platform, &"c".repeat(64))
+    ));
+    assert_eq!(
+        versions[0].checksums.for_platform(platform),
+        Some("c".repeat(64))
+    );
+    // A later answer without a digest for the same release keeps the known one.
+    assert!(!replace_versions(&mut versions, caddy_version("2.11.9")));
+    assert_eq!(
+        versions[0].checksums.for_platform(platform),
+        Some("c".repeat(64))
+    );
+}
+
+#[test]
+fn sha256_sidecar_files_are_parsed_strictly() {
+    let hash = "ead0bbc27fb678fa24dcf86b738981323042abd073c744103bf7f3aed23f9a33";
+    let file = "postgresql-18.7-1-windows-x64-binaries.zip";
+    assert_eq!(
+        parse_sha256_file(&format!("{hash}  {file}\n"), Some(file)).as_deref(),
+        Some(hash)
+    );
+    assert_eq!(
+        parse_sha256_file(&format!("{}  *{file}", hash.to_uppercase()), Some(file)).as_deref(),
+        Some(hash)
+    );
+    assert_eq!(parse_sha256_file(hash, Some(file)).as_deref(), Some(hash));
+    // Wrong file, short or non-hex hash, an error page, nothing.
+    assert_eq!(
+        parse_sha256_file(&format!("{hash}  other.zip"), Some(file)),
+        None
+    );
+    assert_eq!(parse_sha256_file(&hash[..63], None), None);
+    assert_eq!(parse_sha256_file(&"z".repeat(64), None), None);
+    assert_eq!(
+        parse_sha256_file("<!DOCTYPE html><title>403</title>", None),
+        None
+    );
+    assert_eq!(parse_sha256_file("", None), None);
+}
+
+#[test]
+fn phpmyadmin_version_json_is_read_and_validated() {
+    let feed = r#"{
+        "version": "5.2.3",
+        "date": "2025-10-08",
+        "releases": [
+            {"version": "5.2.3", "date": "2025-10-08", "php_versions": ">=7.2,<8.4"},
+            {"version": "4.9.11", "date": "2023-02-08", "php_versions": ">=5.5,<8.0"}
+        ]
+    }"#;
+    assert_eq!(phpmyadmin_version_from_json(feed).as_deref(), Some("5.2.3"));
+    for page in [
+        "",
+        "<html></html>",
+        r#"{"version": "latest"}"#,
+        r#"{"version": "../5.2"}"#,
+        r#"{"releases": []}"#,
+    ] {
+        assert_eq!(phpmyadmin_version_from_json(page), None, "{page}");
+    }
+    let info = phpmyadmin_version("5.2.3");
+    assert!(info
+        .url
+        .ends_with("/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip"));
+}
+
+#[test]
+fn adminer_from_github_carries_the_asset_url_and_digest() {
+    let url = "https://github.com/vrana/adminer/releases/download/v6.3.1/adminer-6.3.1.php";
+    let info = adminer_release("6.3.1", url, &"d".repeat(64));
+    assert_eq!(info.id, "adminer-6.3");
+    assert_eq!(info.url, url);
+    assert!(url.ends_with(&adminer_asset_name("6.3.1")));
+    assert_eq!(info.checksum, Some("d".repeat(64)));
+
+    // Moving from the adminer.org entry to the GitHub one is a change, and the
+    // selected flag of the family is kept.
+    let mut versions = vec![phpmyadmin_version("5.2.3"), {
+        let mut old = adminer_version("6.2.0");
+        old.selected = true;
+        old
+    }];
+    assert!(replace_database_tool(
+        &mut versions,
+        "adminer",
+        info.clone()
+    ));
+    let adminer = versions
+        .iter()
+        .find(|v| v.id.starts_with("adminer"))
+        .unwrap();
+    assert_eq!(adminer.checksum, Some("d".repeat(64)));
+    assert!(adminer.selected);
+    assert!(!replace_database_tool(&mut versions, "adminer", info));
+}
+
+#[test]
+fn install_refresh_covers_exactly_what_will_be_downloaded() {
+    let selection = |engine: &str, tool: &str| PackageSelection {
+        php: "php-8.5".into(),
+        mysql: "mysql-9.7".into(),
+        postgresql: "postgresql-18".into(),
+        phpmyadmin: tool.into(),
+        database_engine: engine.into(),
+    };
+
+    // First-run install of a MySQL + phpMyAdmin stack.
+    assert_eq!(
+        CatalogParts::for_install(&selection("mysql", "phpmyadmin-5.2"), &[]),
+        CatalogParts {
+            caddy: true,
+            php: true,
+            mysql: true,
+            phpmyadmin: true,
+            ..CatalogParts::default()
+        }
+    );
+    // Legacy settings: Adminer without an engine meant PostgreSQL.
+    assert_eq!(
+        CatalogParts::for_install(&selection("", "adminer-6.2"), &[]),
+        CatalogParts {
+            caddy: true,
+            php: true,
+            postgresql: true,
+            adminer: true,
+            ..CatalogParts::default()
+        }
+    );
+    // `download_php_version` skips everything but PHP.
+    assert_eq!(
+        CatalogParts::for_install(
+            &selection("mysql", "phpmyadmin-5.2"),
+            &["caddy", "mysql", "postgresql", "adminer", "phpmyadmin"],
+        ),
+        CatalogParts {
+            php: true,
+            ..CatalogParts::default()
+        }
+    );
+    // Switching the engine/manager: the web stack is skipped.
+    assert_eq!(
+        CatalogParts::for_install(
+            &selection("mysql", "adminer-6.2"),
+            &["caddy", "php", "postgresql"]
+        ),
+        CatalogParts {
+            mysql: true,
+            adminer: true,
+            ..CatalogParts::default()
+        }
+    );
+}
+
+/// Live check of every upstream source for this platform. Reads metadata only
+/// (JSON/HTML pages, HEAD requests, `.sha256` files); downloads no runtime and
+/// writes nothing. Run with
+/// `cargo test --lib -- --ignored live_catalog_refresh_resolves_newest_releases --nocapture`.
+#[tokio::test]
+#[ignore]
+async fn live_catalog_refresh_resolves_newest_releases() {
+    let client = catalog_http_client().unwrap();
+    let platform = Platform::current();
+    let known = embedded_default_runtime_config();
+    let (upstream, report) = fetch_upstream(
+        &client,
+        platform,
+        CatalogParts::ALL,
+        &known,
+        &[PackageSelection::default()],
+    )
+    .await;
+    println!("platform: {}", platform.url_key());
+    println!("refreshed: {:?}", report.refreshed);
+    println!("failed: {:?}", report.failed);
+
+    let mut config = known.clone();
+    apply_upstream(&mut config, upstream);
+    let show = |name: &str, versions: &[VersionInfo]| {
+        for info in versions {
+            println!(
+                "{name:<11} {:<14} {:<10} selected={:<5} lts={:<5} sha256={:<5} {}",
+                info.id,
+                info.version,
+                info.selected,
+                info.lts,
+                info.checksums.for_platform(platform).is_some(),
+                platform_url(&info.urls, platform).map_or("-", String::as_str)
+            );
+        }
+    };
+    show("Caddy", &config.binaries.caddy.versions);
+    show(
+        "PHP",
+        &config
+            .binaries
+            .php
+            .versions
+            .iter()
+            .filter(|info| !info.eol)
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
+    show("MySQL", &config.binaries.mysql.versions);
+    show("PostgreSQL", &config.binaries.postgresql.versions);
+    for tool in &config.binaries.phpmyadmin.versions {
+        println!(
+            "{:<11} {:<14} {:<10} selected={:<5} sha256={:<5} {}",
+            "DB tool",
+            tool.id,
+            tool.version,
+            tool.selected,
+            tool.checksum.is_some(),
+            tool.url
+        );
+    }
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
 }

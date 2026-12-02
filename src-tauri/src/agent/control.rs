@@ -12,7 +12,7 @@ use crate::config::AppSettings;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
-fn port_arg(args: &Value, key: &str) -> Result<Option<u16>, String> {
+pub(crate) fn port_arg(args: &Value, key: &str) -> Result<Option<u16>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => {
@@ -25,7 +25,7 @@ fn port_arg(args: &Value, key: &str) -> Result<Option<u16>, String> {
     }
 }
 
-fn bool_arg(args: &Value, key: &str) -> Result<Option<bool>, String> {
+pub(crate) fn bool_arg(args: &Value, key: &str) -> Result<Option<bool>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => value
@@ -35,7 +35,7 @@ fn bool_arg(args: &Value, key: &str) -> Result<Option<bool>, String> {
     }
 }
 
-fn required_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
+pub(crate) fn required_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key)
         .and_then(Value::as_str)
         .map(str::trim)

@@ -12,6 +12,7 @@ use crate::runtime::locator::get_app_data_paths;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
 pub(super) const SUPPORTED_PROTOCOL_VERSIONS: [&str; 4] =
@@ -342,13 +343,15 @@ pub(super) async fn database_tool(
     name: &str,
     args: &Value,
 ) -> Result<Value, String> {
+    // Check the arguments first: a bad name is the agent's to fix whether or
+    // not the database is running.
     let engine = database::parse_engine(args, active_database())?;
-    let port = database::running_port(&current_statuses(app).await?, engine)?;
     let create = name == "create_database";
     let db_name = args["name"].as_str().unwrap_or_default().trim().to_string();
     if create {
         database::validate_database_name(&db_name)?;
     }
+    let port = database::running_port(&current_statuses(app).await?, engine)?;
     let task_name = db_name.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         if create {
@@ -488,9 +491,67 @@ pub(super) async fn call_tool(
         Ok((structured, text)) => {
             let text = text
                 .unwrap_or_else(|| serde_json::to_string_pretty(&structured).unwrap_or_default());
-            json!({ "content": [{ "type": "text", "text": text }], "structuredContent": structured, "isError": false })
+            let mut result =
+                json!({ "content": [{ "type": "text", "text": text }], "isError": false });
+            // The spec (and the TypeScript SDK's result schema) only allows
+            // an object here; anything else would make clients reject the
+            // whole result, so other shapes stay in the text only.
+            if structured.is_object() {
+                result["structuredContent"] = structured;
+            }
+            result
         }
         Err(error) => tool_error(&error),
+    })
+}
+
+/// Run the tool as its own task, so a client that disconnects or times out
+/// does not cancel it halfway (a half-finished install or stack start), and
+/// answer within `TOOL_RESPONSE_DEADLINE` either way.
+async fn call_tool_detached(
+    ctx: &Arc<Context>,
+    name: String,
+    args: Value,
+) -> Result<Value, (i64, String)> {
+    if name.is_empty() {
+        return Err((RPC_INVALID_PARAMS, "`name` is required".to_string()));
+    }
+    let task_ctx = Arc::clone(ctx);
+    let task_name = name.clone();
+    finish_within(TOOL_RESPONSE_DEADLINE, &name, async move {
+        call_tool(&task_ctx, &task_name, &args).await
+    })
+    .await
+}
+
+/// Run `work` as its own task and wait for it at most `deadline`. Past the
+/// deadline the task keeps running and the reply is [`still_running`]; a
+/// panic in it becomes a tool error instead of a dropped connection.
+pub(super) async fn finish_within(
+    deadline: std::time::Duration,
+    name: &str,
+    work: impl std::future::Future<Output = Result<Value, (i64, String)>> + Send + 'static,
+) -> Result<Value, (i64, String)> {
+    let task = tauri::async_runtime::spawn(work);
+    match tokio::time::timeout(deadline, task).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(error)) => Ok(tool_error(&format!(
+            "`{name}` failed unexpectedly: {error}"
+        ))),
+        Err(_) => Ok(still_running(name)),
+    }
+}
+
+/// The reply for a tool that is still working after the deadline. Not an
+/// error: the action continues and the CHAMP dashboard reports its outcome.
+pub(super) fn still_running(name: &str) -> Value {
+    let text = format!(
+        "`{name}` is still running in CHAMP (downloads and first database starts can take a few minutes). It continues on its own; do not call it again. Check the outcome in a minute with get_status (services), list_php_versions (PHP installs), or get_addons (add-ons)."
+    );
+    json!({
+        "content": [{ "type": "text", "text": text }],
+        "structuredContent": { "status": "running", "tool": name },
+        "isError": false
     })
 }
 
@@ -498,28 +559,72 @@ pub(super) fn tool_error(message: &str) -> Value {
     json!({ "content": [{ "type": "text", "text": message }], "isError": true })
 }
 
-/// Handle one JSON-RPC message. `None` means no response body (notification).
-pub(super) async fn respond(ctx: &Context, message: &Value) -> Option<Value> {
-    if message.is_array() {
+/// How long a `tools/call` may take before the reply says it is still
+/// running. Clients give up on a request after a fixed time (60 s is a common
+/// default, e.g. Codex and the MCP TypeScript SDK), while a runtime download
+/// or a first database start can take minutes. Under that limit, so the
+/// client always gets an answer.
+pub(super) const TOOL_RESPONSE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(45);
+
+/// Handle one HTTP body: a JSON-RPC message, or a batch of them (allowed by
+/// protocol 2025-03-26, which clients may still negotiate). `None` means no
+/// response body (only notifications or client responses).
+pub(super) async fn respond(ctx: &Arc<Context>, message: &Value) -> Option<Value> {
+    let Some(batch) = message.as_array() else {
+        return respond_one(ctx, message).await;
+    };
+    if batch.is_empty() {
+        return Some(rpc_error(Value::Null, RPC_INVALID_REQUEST, "Empty batch"));
+    }
+    let mut replies = Vec::new();
+    for item in batch {
+        if let Some(reply) = respond_one(ctx, item).await {
+            replies.push(reply);
+        }
+    }
+    (!replies.is_empty()).then_some(Value::Array(replies))
+}
+
+/// Handle one JSON-RPC message.
+async fn respond_one(ctx: &Arc<Context>, message: &Value) -> Option<Value> {
+    if !message.is_object() {
         return Some(rpc_error(
             Value::Null,
             RPC_INVALID_REQUEST,
-            "Batch requests are not supported",
+            "A JSON-RPC message must be an object",
         ));
     }
+    // A response from the client (to a request this server never sends) or
+    // anything else without a method: nothing to answer.
+    let method = message.get("method")?.as_str().unwrap_or_default();
+    // Without an id it is a notification (initialized, cancelled, ...).
     let id = message.get("id").cloned()?;
+    if !(id.is_string() || id.is_number()) {
+        return Some(rpc_error(
+            Value::Null,
+            RPC_INVALID_REQUEST,
+            "The request id must be a string or a number",
+        ));
+    }
     let params = message.get("params").cloned().unwrap_or(Value::Null);
-    let reply = match message["method"].as_str().unwrap_or_default() {
+    let reply = match method {
         "initialize" => rpc_result(id, initialize_result(&params)),
         "ping" => rpc_result(id, json!({})),
         "tools/list" => rpc_result(id, json!({ "tools": tool_definitions(ctx.read_only) })),
         "tools/call" => {
-            let name = params["name"].as_str().unwrap_or_default();
-            let args = params
-                .get("arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            match call_tool(ctx, name, &args).await {
+            let name = params["name"].as_str().unwrap_or_default().to_string();
+            let args = match params.get("arguments") {
+                None | Some(Value::Null) => json!({}),
+                Some(args) if args.is_object() => args.clone(),
+                Some(_) => {
+                    return Some(rpc_error(
+                        id,
+                        RPC_INVALID_PARAMS,
+                        "`arguments` must be an object",
+                    ))
+                }
+            };
+            match call_tool_detached(ctx, name, args).await {
                 Ok(result) => rpc_result(id, result),
                 Err((code, message)) => rpc_error(id, code, &message),
             }

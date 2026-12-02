@@ -1,11 +1,12 @@
 //! Switching the database engine and web database manager.
 
-use super::runtime::{downloader_for, progress_emitter};
+use super::runtime::{install_downloader, progress_emitter};
 use crate::config::AppSettings;
 use crate::process::runner::run_with_manager;
 use crate::process::{ServiceState, ServiceType};
 use crate::runtime::downloader::{
     installed_database_matches, is_database_tool_installed, is_selected_database_installed,
+    RuntimeDownloader,
 };
 use crate::runtime::packages::PackageSelection;
 use tauri::AppHandle;
@@ -23,8 +24,7 @@ pub(super) async fn ensure_selected_database_tool_installed(
         .ok_or_else(|| format!("Unknown database tool: {}", tool_id))?;
 
     let postgresql = selection.is_postgresql();
-    let downloader = downloader_for(selection.clone());
-    let runtime_dir = downloader.get_runtime_dir()?;
+    let runtime_dir = RuntimeDownloader::new().get_runtime_dir()?;
     // The release line counts too: choosing MySQL 8.4 while 9.7 is installed
     // used to be "already installed" and never downloaded.
     if is_database_tool_installed(&runtime_dir, tool_id)
@@ -40,18 +40,17 @@ pub(super) async fn ensure_selected_database_tool_installed(
     );
 
     // Only what the choice needs: the web stack is already there, and the
-    // engine and manager that were not chosen stay out.
+    // engine that was not chosen stays out. The manager that was not chosen is
+    // never part of the stack, so it needs no entry; and an "adminer" entry
+    // would skip phpMyAdmin too, because the downloader names the manager
+    // component "adminer" whichever one is selected.
     let skip_list = [
         "caddy",
         "php",
         if postgresql { "mysql" } else { "postgresql" },
-        if selection.tool_is_adminer() {
-            "phpmyadmin"
-        } else {
-            "adminer"
-        },
     ];
-    downloader
+    install_downloader(selection.clone(), &skip_list)
+        .await
         .download_all_with_skip(progress_emitter(app), &skip_list)
         .await?;
 

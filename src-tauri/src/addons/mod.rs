@@ -9,7 +9,7 @@
 //! What each built-in is lives in `spec.rs`; this module stays generic.
 
 mod catalog;
-mod custom;
+pub(crate) mod custom;
 mod install;
 mod runtime;
 pub mod spec;
@@ -25,7 +25,7 @@ use crate::runtime::locator::{get_app_data_paths, AppDataPaths};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use spec::{spec, StopMethod, SPECS};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Emitter};
@@ -139,7 +139,8 @@ pub struct AddonStatus {
     pub category: String,
     /// Registered by the user with their own binary.
     pub custom: bool,
-    /// Version CHAMP downloads for this platform (empty for custom add-ons).
+    /// Newest release CHAMP found this session (empty until looked up, and
+    /// always for custom add-ons). Install and update always take the newest.
     pub version: String,
     pub installed_version: Option<String>,
     pub installed: bool,
@@ -192,6 +193,74 @@ impl Drop for InstallGuard {
     }
 }
 
+/// Newest release per add-on, looked up at most once per session (GitHub
+/// allows 60 anonymous requests an hour), or set by an install.
+static LATEST: Mutex<Option<HashMap<AddonKind, LatestRelease>>> = Mutex::new(None);
+/// One update check at a time, so overlapping status calls do not repeat it.
+static LATEST_CHECK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Each background update lookup gives up after this long.
+const LATEST_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LatestRelease {
+    Known(String),
+    /// The lookup failed (offline, rate-limited); not retried this session.
+    Unavailable,
+}
+
+fn latest_release(kind: AddonKind) -> Option<LatestRelease> {
+    LATEST
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .and_then(|map| map.get(&kind).cloned())
+}
+
+fn remember_latest(kind: AddonKind, latest: LatestRelease) {
+    LATEST
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_with(HashMap::new)
+        .insert(kind, latest);
+}
+
+/// Look up the newest release of every add-on CHAMP installed and has not
+/// checked yet this session. Add-ons that are not installed are looked up
+/// only when the user installs them, so a fresh setup makes no requests.
+async fn check_latest_once(paths: &AppDataPaths) {
+    let _check = LATEST_CHECK.lock().await;
+    let mut lookups = tokio::task::JoinSet::new();
+    for kind in ALL_ADDONS {
+        let Some(download) = catalog::current_download(kind) else {
+            continue;
+        };
+        if latest_release(kind).is_some()
+            || is_installing(kind)
+            || install::installed_version(&paths.runtime_dir, kind).is_none()
+        {
+            continue;
+        }
+        lookups.spawn(async move {
+            let found =
+                tokio::time::timeout(LATEST_CHECK_TIMEOUT, install::resolve_latest(&download))
+                    .await
+                    .map_err(|_| "timed out".to_string())
+                    .and_then(|result| result);
+            (kind, found)
+        });
+    }
+    while let Some(joined) = lookups.join_next().await {
+        let Ok((kind, found)) = joined else { continue };
+        match found {
+            Ok(asset) => remember_latest(kind, LatestRelease::Known(asset.version)),
+            Err(error) => {
+                eprintln!("{} update check failed: {}", kind.display_name(), error);
+                remember_latest(kind, LatestRelease::Unavailable);
+            }
+        }
+    }
+}
+
 fn is_installing(kind: AddonKind) -> bool {
     INSTALLING
         .lock()
@@ -202,9 +271,7 @@ fn is_installing(kind: AddonKind) -> bool {
 
 /// The binary to run: CHAMP's own install first, then a system one.
 fn resolve_binary(kind: AddonKind, paths: &AppDataPaths) -> Option<(PathBuf, AddonSource)> {
-    let package = catalog::current_package(kind);
-    package
-        .download
+    catalog::current_download(kind)
         .and_then(|download| install::installed_binary(&paths.runtime_dir, kind, &download))
         .map(|binary| (binary, AddonSource::Champ))
         .or_else(|| install::system_binary(kind).map(|binary| (binary, AddonSource::System)))
@@ -224,7 +291,7 @@ const MAX_ID_LEN: usize = 32;
 /// A custom add-on or background task id: a lowercase letter first, then
 /// lowercase letters, digits, or inner hyphens. It becomes a folder and log
 /// file name, so nothing else is allowed.
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     let bytes = id.as_bytes();
     !bytes.is_empty()
         && bytes.len() <= MAX_ID_LEN
@@ -269,7 +336,11 @@ pub fn enabled_ports(settings: &AddonSettings) -> Vec<(String, u16)> {
 
 fn builtin_status(kind: AddonKind, settings: &AddonSettings, paths: &AppDataPaths) -> AddonStatus {
     let spec = spec(kind);
-    let package = catalog::current_package(kind);
+    let downloadable = catalog::current_download(kind).is_some();
+    let latest = match latest_release(kind) {
+        Some(LatestRelease::Known(version)) if downloadable => Some(version),
+        _ => None,
+    };
     let installed_version = install::installed_version(&paths.runtime_dir, kind);
     let resolved = resolve_binary(kind, paths);
     let (state, error, running_ports) = runtime::snapshot(kind.key());
@@ -292,14 +363,15 @@ fn builtin_status(kind: AddonKind, settings: &AddonSettings, paths: &AppDataPath
         name: spec.name.to_string(),
         category: spec.category.to_string(),
         custom: false,
-        version: package.version.to_string(),
         update_available: installed_version
             .as_deref()
-            .is_some_and(|installed| installed != package.version && package.download.is_some()),
+            .zip(latest.as_deref())
+            .is_some_and(|(installed, latest)| installed != latest),
+        version: latest.unwrap_or_default(),
         installed_version,
         installed: resolved.is_some(),
         source: resolved.map(|(_, source)| source),
-        downloadable: package.download.is_some(),
+        downloadable,
         install_hint: catalog::system_install_hint(kind, std::env::consts::OS),
         installing: is_installing(kind),
         enabled: settings.enabled(kind.key()),
@@ -753,6 +825,19 @@ fn emit_progress(app: &AppHandle, kind: AddonKind, percent: u8) {
 
 #[tauri::command]
 pub async fn get_addons_status() -> Result<Vec<AddonStatus>, String> {
+    // The update check runs once per session in the background: a slow or
+    // offline GitHub must never hold up the dashboard. A newer release shows
+    // up on a later status call.
+    static CHECK_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !CHECK_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        if let Ok(paths) = get_app_data_paths() {
+            tauri::async_runtime::spawn(async move { check_latest_once(&paths).await });
+        }
+    }
+    addon_statuses().await
+}
+
+async fn addon_statuses() -> Result<Vec<AddonStatus>, String> {
     tauri::async_runtime::spawn_blocking(statuses)
         .await
         .map_err(|e| format!("Add-on status task failed: {}", e))?
@@ -760,8 +845,7 @@ pub async fn get_addons_status() -> Result<Vec<AddonStatus>, String> {
 
 #[tauri::command]
 pub async fn install_addon(kind: AddonKind, app: AppHandle) -> Result<Vec<AddonStatus>, String> {
-    let package = catalog::current_package(kind);
-    let Some(download) = package.download else {
+    let Some(download) = catalog::current_download(kind) else {
         return Err(
             match catalog::system_install_hint(kind, std::env::consts::OS) {
                 Some(hint) => format!(
@@ -781,6 +865,12 @@ pub async fn install_addon(kind: AddonKind, app: AppHandle) -> Result<Vec<AddonS
     };
     let paths = get_app_data_paths()?;
 
+    // Always the newest release. Looked up before anything is stopped, so
+    // when GitHub cannot be reached the installed copy keeps running as is.
+    let asset = install::resolve_latest(&download)
+        .await
+        .map_err(|e| format!("Could not find the newest {}: {}", kind.display_name(), e))?;
+
     // A running copy locks its files on Windows; reinstalling replaces them.
     let (state, _, _) = runtime::snapshot(kind.key());
     let was_running = state.is_running();
@@ -791,17 +881,14 @@ pub async fn install_addon(kind: AddonKind, app: AppHandle) -> Result<Vec<AddonS
     }
 
     let progress_app = app.clone();
-    let installed = install::install(
-        kind,
-        package.version,
-        download,
-        &paths.runtime_dir,
-        move |percent| emit_progress(&progress_app, kind, percent),
-    )
+    let installed = install::install(kind, download, &asset, &paths.runtime_dir, move |percent| {
+        emit_progress(&progress_app, kind, percent)
+    })
     .await;
 
     if installed.is_ok() {
         runtime::clear_error(kind.key());
+        remember_latest(kind, LatestRelease::Known(asset.version.clone()));
     }
     // A failed install swaps nothing in, so the old copy is still there:
     // bring it back up either way instead of leaving it stopped.

@@ -1,9 +1,10 @@
 //! Caddyfile generation.
 
 use super::htaccess::{
-    append_deny_pattern_rules, append_htaccess_deny_rules, append_htaccess_error_rules,
-    append_htaccess_no_browse_rules, append_htaccess_route_rules, caddy_matcher_name,
-    caddy_path_matcher_line, caddy_token, discover_htaccess_rules, front_controller_rewrite,
+    allow_exception_line, append_deny_pattern_rules, append_htaccess_deny_rules,
+    append_htaccess_error_rules, append_htaccess_no_browse_rules, append_htaccess_route_rules,
+    caddy_matcher_name, caddy_path_matcher_line, caddy_token, deny_path_regexp,
+    discover_htaccess_rules, front_controller_rewrite, push_prefix_and_capture,
     HtaccessCompatibilityRule,
 };
 use crate::runtime::locator::RuntimePaths;
@@ -27,6 +28,20 @@ pub(super) const PROJECT_HOST_REGEXP: &str = "(?i)^([a-z0-9]([a-z0-9-]*[a-z0-9])
 /// does.
 pub(super) const DOMAIN_TRY_FILES: &str =
     "{path}/index.php {path}/index.html {path}/index.htm {path} {path}.php";
+
+/// The index files that make a project's `public/` its domain web root: what
+/// the `@publicRoot` matcher tries. Everything that asks "is `public/` the web
+/// root?" (route rules, deny scopes, the rules fingerprint, the welcome page)
+/// goes through [`serves_public`] so it agrees with what Caddy serves.
+pub(super) const PUBLIC_ROOT_INDEXES: [&str; 2] = ["index.php", "index.html"];
+
+/// Whether the domain of the project in `project_dir` serves its `public/`.
+pub(super) fn serves_public(project_dir: &Path) -> bool {
+    let public = project_dir.join(crate::projects::PUBLIC_DIR);
+    PUBLIC_ROOT_INDEXES
+        .iter()
+        .any(|name| public.join(name).is_file())
+}
 
 /// A data-folder path as Caddy will see it (forward slashes). Paths go into
 /// double-quoted tokens, where `"` ends the token and `{…}` is read as a
@@ -105,10 +120,14 @@ fn append_access_gates(content: &mut String, htaccess_rules: &[HtaccessCompatibi
 
 /// Where a rule applies on the domain site: the host (`None` for a rule at
 /// the projects root, which covers every project) and the URL prefixes of its
-/// directory there (`""` is the site root). A directory inside `public/` is
-/// reachable both with and without the `/public` segment, since the domain
-/// serves `public/` when it has an index. `None` when the folder has no domain.
-fn domain_scopes(rule: &HtaccessCompatibilityRule) -> Option<(Option<String>, Vec<String>)> {
+/// directory there (`""` is the site root). When the project's `public/` is
+/// its domain web root ([`serves_public`]), a directory inside it is also
+/// reachable without the `/public` segment. `None` when the folder has no
+/// domain.
+fn domain_scopes(
+    rule: &HtaccessCompatibilityRule,
+    projects_dir: &Path,
+) -> Option<(Option<String>, Vec<String>)> {
     let host = if rule.project_prefix == "/" {
         None
     } else {
@@ -121,7 +140,11 @@ fn domain_scopes(rule: &HtaccessCompatibilityRule) -> Option<(Option<String>, Ve
         .unwrap_or("")
         .to_string();
     let mut prefixes = vec![relative.clone()];
-    if let Some(inside_public) = relative.strip_prefix(&format!("/{}", crate::projects::PUBLIC_DIR))
+    let public_root = host.is_some()
+        && serves_public(&projects_dir.join(rule.project_prefix.trim_start_matches('/')));
+    if let Some(inside_public) = relative
+        .strip_prefix(&format!("/{}", crate::projects::PUBLIC_DIR))
+        .filter(|_| public_root)
     {
         if inside_public.is_empty() || inside_public.starts_with('/') {
             prefixes.push(inside_public.to_string());
@@ -130,15 +153,91 @@ fn domain_scopes(rule: &HtaccessCompatibilityRule) -> Option<(Option<String>, Ve
     Some((host, prefixes))
 }
 
+/// The `vars` a projects-root deny pattern is matched against on the domain
+/// site: the request as a path below the projects folder. `{labels.1}` is the
+/// host's project label (`shop` in `shop.localhost`); a project whose domain
+/// serves `public/` reaches files below `<folder>/public`.
+const PROJECTS_PATH_VAR: &str = "champ_projects_path";
+const PROJECTS_PUBLIC_PATH_VAR: &str = "champ_projects_public_path";
+
+/// Deny patterns of an `.htaccess` at the projects root, on the domain site.
+/// Such a pattern is relative to `<folder>/…` (a `RewriteRule ^shop/x - [F]`
+/// names the folder), so it is matched against the folder from the host
+/// label plus the path, not against each domain's own `/`. File-name patterns
+/// come out the same either way.
+fn append_domain_projects_root_denies(
+    content: &mut String,
+    rule: &HtaccessCompatibilityRule,
+    index: usize,
+    public_hosts: &[String],
+) {
+    for (pattern_index, pattern) in rule.deny_patterns.iter().enumerate() {
+        let regexp = caddy_token(&deny_path_regexp("/", pattern));
+        let mut variants = vec![("DomainRootDeny", PROJECTS_PATH_VAR, "not host")];
+        if !public_hosts.is_empty() {
+            variants.push(("DomainRootDenyPublic", PROJECTS_PUBLIC_PATH_VAR, "host"));
+        }
+        for (suffix, var, host_condition) in variants {
+            let matcher = format!("{}_{pattern_index}", caddy_matcher_name("/", index, suffix));
+            content.push_str(&format!("    @{matcher} {{\n"));
+            if !public_hosts.is_empty() {
+                content.push_str(&format!(
+                    "        {host_condition} {}\n",
+                    public_hosts.join(" ")
+                ));
+            }
+            content.push_str(&format!("        vars_regexp {var} {regexp}\n"));
+            content.push_str("    }\n");
+            content.push_str(&format!("    handle @{matcher} {{\n"));
+            content.push_str("        respond 403\n");
+            content.push_str("    }\n\n");
+        }
+    }
+}
+
+/// The `<label>.localhost` hosts of projects whose domain serves `public/`.
+fn public_root_hosts(projects_dir: &Path) -> Vec<String> {
+    let mut hosts: Vec<String> = std::fs::read_dir(projects_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().is_dir() && serves_public(&entry.path()))
+        .filter_map(|entry| crate::projects::domain_label(&entry.file_name().to_string_lossy()))
+        .map(|label| format!("{label}.localhost"))
+        .collect();
+    hosts.sort();
+    hosts.dedup();
+    hosts
+}
+
 /// `.htaccess` deny rules ("Deny from all" and forbidden files), rewritten for
 /// the domain site, where a project's URLs start at `/` (or at `/` inside
 /// `public/`).
-fn append_domain_deny_rules(content: &mut String, rules: &[HtaccessCompatibilityRule]) {
+fn append_domain_deny_rules(
+    content: &mut String,
+    rules: &[HtaccessCompatibilityRule],
+    projects_dir: &Path,
+) {
+    let projects_root_patterns = rules
+        .iter()
+        .any(|rule| rule.project_prefix == "/" && !rule.deny_patterns.is_empty());
+    let public_hosts = if projects_root_patterns {
+        content.push_str(&format!(
+            "    vars {PROJECTS_PATH_VAR} /{{labels.1}}{{path}}\n"
+        ));
+        content.push_str(&format!(
+            "    vars {PROJECTS_PUBLIC_PATH_VAR} /{{labels.1}}/{}{{path}}\n\n",
+            crate::projects::PUBLIC_DIR
+        ));
+        public_root_hosts(projects_dir)
+    } else {
+        Vec::new()
+    };
     for (index, rule) in rules.iter().enumerate() {
         if !rule.deny_all && rule.deny_patterns.is_empty() {
             continue;
         }
-        let Some((host, prefixes)) = domain_scopes(rule) else {
+        let Some((host, prefixes)) = domain_scopes(rule, projects_dir) else {
             continue; // no domain for this folder
         };
         for (variant, prefix) in prefixes.iter().enumerate() {
@@ -154,14 +253,23 @@ fn append_domain_deny_rules(content: &mut String, rules: &[HtaccessCompatibility
                     Some(path_line) => content.push_str(&path_line),
                     None => content.push_str("        path /*\n"),
                 }
+                if let Some(allowed) = allow_exception_line(rule, site_prefix) {
+                    content.push_str(&allowed);
+                }
                 content.push_str("    }\n");
                 content.push_str(&format!("    handle @{} {{\n", matcher));
                 content.push_str("        respond 403\n");
                 content.push_str("    }\n\n");
             }
+            if host.is_none() {
+                continue; // patterns at the projects root: see below
+            }
             let matcher =
                 caddy_matcher_name(&rule.request_prefix, matcher_index, "DomainDenyMatch");
             append_deny_pattern_rules(content, rule, &matcher, host.as_deref(), site_prefix);
+        }
+        if host.is_none() {
+            append_domain_projects_root_denies(content, rule, index, &public_hosts);
         }
     }
 }
@@ -197,9 +305,7 @@ fn append_domain_route_rules(
         let Some(target) = front_controller.strip_prefix(project_prefix) else {
             continue;
         };
-        let serves_public = super::welcome::has_index_file(
-            &projects_dir.join(folder).join(crate::projects::PUBLIC_DIR),
-        );
+        let serves_public = serves_public(&projects_dir.join(folder));
         let public = format!("/{}", crate::projects::PUBLIC_DIR);
         let (relative, target, web_root) = if serves_public {
             let inside = |path: &str| {
@@ -230,12 +336,7 @@ fn append_domain_route_rules(
         let (capture_line, target) = front_controller_rewrite(rule, &target, &relative, &matcher);
         content.push_str(&format!("    @{} {{\n", matcher));
         content.push_str(&format!("        host {label}.localhost\n"));
-        if let Some(path_line) = caddy_path_matcher_line(&relative) {
-            content.push_str(&path_line);
-        }
-        if let Some(capture_line) = capture_line {
-            content.push_str(&capture_line);
-        }
+        push_prefix_and_capture(content, caddy_path_matcher_line(&relative), capture_line);
         content.push_str("        not path */ *.php\n");
         content.push_str("        not file {\n");
         content.push_str(&format!("            root \"{web_root}\"\n"));
@@ -299,7 +400,7 @@ fn append_project_domains_site(
     content.push_str(&format!("{address} {{\n"));
     content.push_str("    bind 127.0.0.1\n\n");
     append_dotfile_gate(content);
-    append_domain_deny_rules(content, htaccess_rules);
+    append_domain_deny_rules(content, htaccess_rules, projects_dir);
     append_domain_route_rules(content, htaccess_rules, projects, projects_dir, php_port);
     content.push_str(&format!(
         "    @project vars_regexp project {{host}} \"{}\"\n",
@@ -311,7 +412,11 @@ fn append_project_domains_site(
         "            root \"{}/{{re.project.1}}/{}\"\n",
         projects, public
     ));
-    content.push_str("            try_files /index.php /index.html\n");
+    content.push_str("            try_files");
+    for index in PUBLIC_ROOT_INDEXES {
+        content.push_str(&format!(" /{index}"));
+    }
+    content.push('\n');
     content.push_str("        }\n");
     content.push_str("        handle @publicRoot {\n");
     content.push_str(&format!(

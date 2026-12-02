@@ -56,7 +56,7 @@ pub fn find_extension(ext_dir: &Path) -> Option<PathBuf> {
 }
 
 /// `[3, 4, 5]` from `php_xdebug-3.4.5-8.4-ts-vs17-x86_64.dll`.
-fn file_version(path: &Path) -> Vec<u64> {
+pub(crate) fn file_version(path: &Path) -> Vec<u64> {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .and_then(|name| {

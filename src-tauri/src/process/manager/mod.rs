@@ -858,6 +858,8 @@ impl Default for ProcessManager {
 }
 
 #[cfg(test)]
+mod edge_case_tests;
+#[cfg(test)]
 mod integration_tests;
 #[cfg(test)]
 mod tests;

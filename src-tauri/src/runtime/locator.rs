@@ -548,7 +548,7 @@ fn detect_mysql_binary(runtime_dir: &Path) -> Result<PathBuf, String> {
 /// Old versions' folders stay after an upgrade, and `read_dir` order is
 /// arbitrary (NTFS sorts `mysql-8.4…` before `mysql-9.7…`), so the folder for
 /// the installed version (from its marker) wins, then the newest version.
-fn pick_versioned_binary(
+pub(crate) fn pick_versioned_binary(
     runtime_dir: &Path,
     prefix: &str,
     binaries: &[String],
@@ -583,7 +583,7 @@ fn pick_versioned_binary(
 }
 
 /// `[9, 7, 4]` from `mysql-9.7.4-winx64`; empty when the name has no version.
-fn folder_version(name: &str) -> Vec<u64> {
+pub(crate) fn folder_version(name: &str) -> Vec<u64> {
     name.split('-')
         .find(|part| part.starts_with(|c: char| c.is_ascii_digit()))
         .map(|version| {

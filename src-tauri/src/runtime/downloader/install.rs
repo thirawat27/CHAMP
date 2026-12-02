@@ -487,7 +487,7 @@ pub fn installed_php_version(runtime_dir: &Path, php_id: &str) -> Option<String>
 
 /// `8.5.8` from `…/php-8.5.8-fpm-linux-x86_64.tar.gz`, `8.5.12-1` from
 /// `…/php-8.5.12-1-nts-Win32-vs17-x64.zip` (a Windows rebuild suffix).
-pub(super) fn php_version_from_url(url: &str) -> Option<String> {
+pub(crate) fn php_version_from_url(url: &str) -> Option<String> {
     let file_name = url.rsplit('/').next()?;
     let rest = file_name.strip_prefix("php-")?;
     let mut parts = rest.split('-');
@@ -602,7 +602,7 @@ pub(super) fn is_caddy_installed(runtime_dir: &Path) -> bool {
             }))
 }
 
-pub(super) fn is_php_installed(runtime_dir: &Path, php_id: &str) -> bool {
+pub(crate) fn is_php_installed(runtime_dir: &Path, php_id: &str) -> bool {
     if crate::runtime::layout::php_version_marker(runtime_dir, php_id).exists() {
         return true;
     }

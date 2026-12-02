@@ -59,8 +59,26 @@ pub fn enabled_domain_url(folder: &str, web_port: u16, domains_enabled: bool) ->
 
 /// Where a project opens: its domain when available, else the path URL.
 pub fn site_url(folder: &str, web_port: u16, domains_enabled: bool) -> String {
-    enabled_domain_url(folder, web_port, domains_enabled)
-        .unwrap_or_else(|| format!("http://localhost:{web_port}/{folder}/"))
+    enabled_domain_url(folder, web_port, domains_enabled).unwrap_or_else(|| {
+        format!(
+            "http://localhost:{web_port}/{}/",
+            encode_path_segment(folder)
+        )
+    })
+}
+
+/// Percent-encode one URL path segment (folder names may contain spaces,
+/// Thai, `#`, `?` or `%`).
+pub fn encode_path_segment(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (byte as char).to_string()
+            }
+            _ => format!("%{:02X}", byte),
+        })
+        .collect()
 }
 
 /// composer.json files larger than this are not parsed.

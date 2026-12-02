@@ -19,5 +19,6 @@ minimumReleaseAgeExclude:
   - '@oxlint/binding-win32-ia32-msvc@1.90.0 || 1.95.0'
   - '@oxlint/binding-win32-x64-msvc@1.90.0 || 1.95.0'
   - '@tauri-apps/plugin-updater@2.14.1'
-  - lucide-react@1.62.0 || 1.78.0
+  - lucide-react@1.62.0 || 1.78.0 || 1.85.0
   - oxlint@1.90.0 || 1.95.0
+  - vite@8.4.1

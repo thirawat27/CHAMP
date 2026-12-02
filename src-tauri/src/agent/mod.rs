@@ -15,9 +15,9 @@
 //! - Read-only mode hides and refuses every tool that changes services.
 //! - The UI is told about each agent action ("agent-activity" event).
 
-mod control;
-mod database;
-mod extended;
+pub(crate) mod control;
+pub(crate) mod database;
+pub(crate) mod extended;
 mod resources;
 
 use crate::config::AppSettings;
@@ -33,8 +33,8 @@ use token::{generate_token, load_or_create_token, token_path, write_token};
 use tokio_util::sync::CancellationToken;
 
 mod handlers;
-mod http;
-mod token;
+pub(crate) mod http;
+pub(crate) mod token;
 mod tools;
 
 struct RunningServer {

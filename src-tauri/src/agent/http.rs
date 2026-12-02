@@ -1,6 +1,6 @@
 //! The localhost HTTP endpoint and its JSON-RPC envelope.
 
-use super::handlers::respond;
+use super::handlers::{respond, SUPPORTED_PROTOCOL_VERSIONS};
 use super::token::constant_time_eq;
 use super::Context;
 use http_body_util::{BodyExt, Full, Limited};
@@ -22,6 +22,9 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 pub(super) const MAX_BODY_BYTES: usize = 1024 * 1024;
+
+/// Header carrying the negotiated MCP protocol version (case-insensitive).
+const MCP_PROTOCOL_VERSION: &str = "mcp-protocol-version";
 
 pub(super) type HttpResponse = Response<Full<Bytes>>;
 
@@ -48,7 +51,7 @@ const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_CONNECTIONS: usize = 32;
 
 /// Reject browser-originated and unauthenticated requests.
-pub(super) fn check_headers(
+pub(crate) fn check_headers(
     headers: &HeaderMap,
     token: &str,
 ) -> Result<(), (StatusCode, &'static str)> {
@@ -123,6 +126,24 @@ pub(super) async fn handle(request: Request<Incoming>, ctx: Arc<Context>) -> Htt
         return response;
     }
 
+    // Clients send the negotiated version on every request after initialize
+    // (2025-06-18+). An unknown one means the client expects a protocol this
+    // server does not speak; the spec asks for a 400 rather than guessing.
+    if let Some(version) = request.headers().get(MCP_PROTOCOL_VERSION) {
+        let supported = version
+            .to_str()
+            .is_ok_and(|version| SUPPORTED_PROTOCOL_VERSIONS.contains(&version));
+        if !supported {
+            return text_response(
+                StatusCode::BAD_REQUEST,
+                &format!(
+                    "Unsupported MCP-Protocol-Version. Supported: {}",
+                    SUPPORTED_PROTOCOL_VERSIONS.join(", ")
+                ),
+            );
+        }
+    }
+
     let body = match Limited::new(request.into_body(), MAX_BODY_BYTES)
         .collect()
         .await
@@ -132,7 +153,12 @@ pub(super) async fn handle(request: Request<Incoming>, ctx: Arc<Context>) -> Htt
     };
     let message: Value = match serde_json::from_slice(&body) {
         Ok(message) => message,
-        Err(_) => return json_response(&rpc_error(Value::Null, RPC_PARSE_ERROR, "Parse error")),
+        Err(_) => {
+            let mut response =
+                json_response(&rpc_error(Value::Null, RPC_PARSE_ERROR, "Parse error"));
+            *response.status_mut() = StatusCode::BAD_REQUEST;
+            return response;
+        }
     };
 
     match respond(&ctx, &message).await {

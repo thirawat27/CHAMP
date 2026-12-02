@@ -393,15 +393,51 @@ pub fn validate_ini_value(key: &str, value: &str) -> Result<String, String> {
         );
     }
     // Constants and operators (error_reporting = E_ALL & ~E_DEPRECATED) only
-    // work unquoted; anything with other characters is quoted.
-    let bare = value
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || " _.&~|^!()+-".contains(c));
-    Ok(if bare {
+    // work unquoted, but a malformed expression there (`(`, `E_ALL &`) is a
+    // php.ini syntax error that makes PHP drop every later line, the user's
+    // php-user.ini included. Only a well-formed expression stays bare; any
+    // other value is quoted, which PHP always parses.
+    // Empty means "remove the line" to `set_ini`, so it stays empty.
+    Ok(if value.is_empty() || is_ini_expression(value) {
         value.to_string()
     } else {
         format!("\"{value}\"")
     })
+}
+
+/// Whether `value` is a plain word (`512M`, `On`, `-1`) or a well-formed
+/// php.ini constant expression: words joined by `|`, `&`, `^`, optionally
+/// negated with `~` or `!`, with balanced parentheses.
+fn is_ini_expression(value: &str) -> bool {
+    let is_word_char = |c: char| c.is_ascii_alphanumeric() || "_.+-".contains(c);
+    let mut chars = value.chars().peekable();
+    let mut expect_operand = true;
+    let mut depth = 0_usize;
+    let mut saw_word = false;
+    while let Some(c) = chars.next() {
+        match c {
+            ' ' => {}
+            c if is_word_char(c) => {
+                if !expect_operand {
+                    return false; // two words in a row: `1G x`
+                }
+                while chars.peek().is_some_and(|&next| is_word_char(next)) {
+                    chars.next();
+                }
+                expect_operand = false;
+                saw_word = true;
+            }
+            '~' | '!' | '(' if expect_operand => {
+                if c == '(' {
+                    depth += 1;
+                }
+            }
+            '|' | '&' | '^' if !expect_operand => expect_operand = true,
+            ')' if !expect_operand && depth > 0 => depth -= 1,
+            _ => return false,
+        }
+    }
+    saw_word && !expect_operand && depth == 0
 }
 
 // --- status and changes --------------------------------------------------------

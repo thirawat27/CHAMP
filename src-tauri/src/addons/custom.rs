@@ -18,7 +18,7 @@ const MAX_ARG_LEN: usize = 512;
 
 /// Check a definition the user typed. The binary must exist now; it may
 /// disappear later, which `check_runnable` reports at start.
-pub(super) fn validate(addon: &CustomAddon) -> Result<(), String> {
+pub(crate) fn validate(addon: &CustomAddon) -> Result<(), String> {
     if !valid_id(&addon.id) {
         return Err(format!(
             "Invalid id `{}`. Use up to {MAX_ID_LEN} lowercase letters, digits, or hyphens, starting with a letter (for example `valkey`).",
@@ -91,7 +91,7 @@ pub(super) fn upsert(settings: &mut AppSettings, mut addon: CustomAddon) -> Resu
 
 /// Arguments with `{port}` and `{data_dir}` filled in. Each argument goes to
 /// the process as-is: no shell is involved.
-pub(super) fn expand_args(addon: &CustomAddon, data_dir: &Path) -> Vec<OsString> {
+pub(crate) fn expand_args(addon: &CustomAddon, data_dir: &Path) -> Vec<OsString> {
     let data_dir = data_dir.to_string_lossy();
     addon
         .args
@@ -106,6 +106,6 @@ pub(super) fn expand_args(addon: &CustomAddon, data_dir: &Path) -> Vec<OsString>
 }
 
 /// `CHAMP_<ID>` with hyphens as underscores: `my-s3` -> `CHAMP_MY_S3`.
-pub(super) fn env_prefix(id: &str) -> String {
+pub(crate) fn env_prefix(id: &str) -> String {
     format!("CHAMP_{}", id.to_ascii_uppercase().replace('-', "_"))
 }

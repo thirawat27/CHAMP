@@ -102,15 +102,45 @@ fn unpack_tar(reader: impl Read, archive_path: &Path, dest: &Path) -> Result<(),
                 ));
             }
         }
+        // Each link is checked as written, but links compose: `x -> .` then
+        // `x/y -> ..` puts `y` (and `..`) somewhere the text never says.
+        // So no entry may be placed through a link created earlier.
+        let path = entry.path().map_err(fail)?.into_owned();
+        if passes_through_symlink(dest, &path) {
+            return Err(format!(
+                "Unsafe path in archive {}: {} goes through a link",
+                archive_path.display(),
+                path.display()
+            ));
+        }
         entry.unpack_in(dest).map_err(fail)?;
     }
     Ok(())
 }
 
+/// Whether any folder on the way to `path` (inside `dest`) is a symlink on
+/// disk. The entry itself may be a link; only its parents count.
+fn passes_through_symlink(dest: &Path, path: &Path) -> bool {
+    let mut current = dest.to_path_buf();
+    let parents: Vec<_> = path
+        .parent()
+        .map(|p| p.components().collect())
+        .unwrap_or_default();
+    for component in parents {
+        if let std::path::Component::Normal(part) = component {
+            current.push(part);
+            if fs::symlink_metadata(&current).is_ok_and(|meta| meta.file_type().is_symlink()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Whether a link entry at `path` (relative to the archive root) pointing at
 /// `target` resolves inside the archive root. Symlink targets are relative to
 /// the link's folder; hard-link targets to the archive root.
-fn link_stays_inside(path: &Path, target: &Path, kind: tar::EntryType) -> bool {
+pub(crate) fn link_stays_inside(path: &Path, target: &Path, kind: tar::EntryType) -> bool {
     use std::path::Component;
     if target.is_absolute() || target.as_os_str().is_empty() {
         return false;

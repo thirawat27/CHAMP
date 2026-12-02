@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-mod install;
+pub(crate) mod install;
 
 const NGROK_AUTHTOKEN_FILE: &str = "ngrok-authtoken";
 const NGROK_SIGNUP_URL: &str = "https://dashboard.ngrok.com/get-started/your-authtoken";
@@ -490,26 +490,59 @@ fn record_tunnel_output(line: &str) {
 }
 
 /// Value of a `key=value` / `key="quoted value"` field in an ngrok logfmt line.
-fn logfmt_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-    let needle = format!("{key}=");
-    let start = line
-        .match_indices(&needle)
-        .find(|(index, _)| *index == 0 || line.as_bytes()[index - 1] == b' ')?
-        .0
-        + needle.len();
-    let rest = &line[start..];
-    if let Some(quoted) = rest.strip_prefix('"') {
-        Some(&quoted[..quoted.find('"').unwrap_or(quoted.len())])
-    } else {
-        Some(&rest[..rest.find(char::is_whitespace).unwrap_or(rest.len())])
+///
+/// Walks the line field by field, so a `key=` inside an earlier quoted value
+/// (text from a public request, say) is never taken for the real field, and a
+/// quoted value ends at its closing quote, not at an escaped `\"` inside it.
+/// The value is returned as written (escapes kept); an unterminated quote
+/// runs to the end of the line.
+pub(crate) fn logfmt_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let bytes = line.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b' ' || bytes[index] == b'\t' {
+            index += 1;
+            continue;
+        }
+        // The field name runs to `=` or whitespace.
+        let name_start = index;
+        while index < bytes.len() && !matches!(bytes[index], b'=' | b' ' | b'\t') {
+            index += 1;
+        }
+        let name = &line[name_start..index];
+        if index >= bytes.len() || bytes[index] != b'=' {
+            continue; // a bare word, not key=value
+        }
+        index += 1;
+        let value = if bytes.get(index) == Some(&b'"') {
+            let start = index + 1;
+            let mut end = start;
+            while end < bytes.len() && bytes[end] != b'"' {
+                // Skip the escaped character (`\"`, `\\`).
+                end += if bytes[end] == b'\\' { 2 } else { 1 };
+            }
+            let end = end.min(bytes.len());
+            index = (end + 1).min(bytes.len());
+            &line[start..end]
+        } else {
+            let start = index;
+            while index < bytes.len() && !matches!(bytes[index], b' ' | b'\t') {
+                index += 1;
+            }
+            &line[start..index]
+        };
+        if name == key {
+            return Some(value);
+        }
     }
+    None
 }
 
 /// `msg="started tunnel" ... url=https://<name>.ngrok-free.app`
 ///
 /// Only that message counts: other lines can carry text from public requests,
 /// and a crafted one must not replace the URL behind the Open button.
-fn extract_ngrok_url(line: &str) -> Option<String> {
+pub(crate) fn extract_ngrok_url(line: &str) -> Option<String> {
     if logfmt_value(line, "msg") != Some("started tunnel") {
         return None;
     }
@@ -517,7 +550,7 @@ fn extract_ngrok_url(line: &str) -> Option<String> {
     url.starts_with("https://").then(|| url.to_string())
 }
 
-fn extract_ngrok_error(line: &str) -> Option<String> {
+pub(crate) fn extract_ngrok_error(line: &str) -> Option<String> {
     let lower = line.to_ascii_lowercase();
     let is_error = lower.contains("lvl=eror")
         || lower.contains("lvl=crit")

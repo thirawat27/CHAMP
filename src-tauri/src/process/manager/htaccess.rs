@@ -18,6 +18,10 @@ pub(super) struct HtaccessCompatibilityRule {
     /// `RewriteRule <re> - [F]`), as regexps over the path below this
     /// directory (no leading `/`). See [`deny_path_regexp`].
     pub(super) deny_patterns: Vec<String>,
+    /// Files a whole-directory deny still serves (`Deny from all` plus
+    /// `<FilesMatch …> Allow from all` / `Require all granted`), as patterns
+    /// like [`Self::deny_patterns`].
+    pub(super) allow_patterns: Vec<String>,
     /// The front controller rule's own pattern, kept when its target uses
     /// `$1`-style backreferences so they can be captured.
     pub(super) front_controller_pattern: Option<String>,
@@ -73,9 +77,7 @@ pub(super) fn site_rules_fingerprint(projects_dir: &Path) -> u64 {
         let mut public_roots: Vec<PathBuf> = entries
             .flatten()
             .map(|entry| entry.path())
-            .filter(|folder| {
-                super::welcome::has_index_file(&folder.join(crate::projects::PUBLIC_DIR))
-            })
+            .filter(|folder| super::caddyfile::serves_public(folder))
             .collect();
         public_roots.sort();
         public_roots.hash(&mut hasher);
@@ -147,6 +149,8 @@ pub(super) fn parse_htaccess_file(
     let request_prefix = request_prefix_from_relative_path(relative_dir);
     let project_prefix = project_prefix_from_relative_path(relative_dir);
     let content = fs::read_to_string(path).ok()?;
+    // Editors on Windows may save a UTF-8 byte order mark.
+    let content = content.strip_prefix('\u{FEFF}').unwrap_or(&content);
 
     let mut rule = HtaccessCompatibilityRule {
         request_prefix,
@@ -157,12 +161,23 @@ pub(super) fn parse_htaccess_file(
     let mut sections: Vec<Section> = Vec::new();
     let mut denies = false;
     let mut allows_exception = false;
+    // `Order allow,deny`: a matching Deny wins over every Allow.
+    let mut deny_wins = false;
     // Access lines inside the current top-level <Files>/<FilesMatch>.
     let mut section_denies = false;
     let mut section_allows = false;
+    // `Require all granted` / `Allow from all` there (an exception to a
+    // whole-directory deny; the latter not under `Order allow,deny`).
+    let mut section_granted = false;
+    let mut section_allows_all = false;
+    let mut allowed_from_all = Vec::new();
     // A RewriteCond applies to the next RewriteRule only, and a conditional
     // [F] cannot be expressed as a plain path rule.
     let mut pending_condition = false;
+    // `RewriteEngine` is one setting for the whole directory (the last one
+    // wins); left unset it is inherited, so rules count unless it is off.
+    let mut rewrite_engine_off = false;
+    let mut rewrite_denies = Vec::new();
 
     for raw_line in content.lines() {
         let line = strip_htaccess_comment(raw_line);
@@ -179,6 +194,8 @@ pub(super) fn parse_htaccess_file(
             if sections.is_empty() {
                 section_denies = false;
                 section_allows = false;
+                section_granted = false;
+                section_allows_all = false;
             }
             sections.push(section);
             continue;
@@ -189,6 +206,12 @@ pub(super) fn parse_htaccess_file(
                 // and CHAMP is local-only: only an unconditional deny counts.
                 if sections.is_empty() && section_denies && !section_allows {
                     rule.deny_patterns.push(pattern);
+                } else if sections.is_empty() && !section_denies {
+                    if section_granted {
+                        rule.allow_patterns.push(pattern);
+                    } else if section_allows_all {
+                        allowed_from_all.push(pattern);
+                    }
                 }
             }
             continue;
@@ -203,6 +226,8 @@ pub(super) fn parse_htaccess_file(
                 } else if allows_exception_line(&lower) {
                     section_allows = true;
                 }
+                section_granted |= tokens_are(&lower, &["require", "all", "granted"]);
+                section_allows_all |= tokens_are(&lower, &["allow", "from", "all"]);
             }
             continue;
         }
@@ -213,6 +238,23 @@ pub(super) fn parse_htaccess_file(
         }
         if allows_exception_line(&lower) {
             allows_exception = true;
+            continue;
+        }
+        if lower.starts_with("order") {
+            deny_wins = lower
+                .split_whitespace()
+                .skip(1)
+                .collect::<String>()
+                .starts_with("allow,deny");
+            continue;
+        }
+
+        if let Some(state) = lower.strip_prefix("rewriteengine") {
+            match state.trim() {
+                "off" => rewrite_engine_off = true,
+                "on" => rewrite_engine_off = false,
+                _ => {}
+            }
             continue;
         }
 
@@ -251,7 +293,7 @@ pub(super) fn parse_htaccess_file(
             if parts.forbids() {
                 if !conditional {
                     if let Some(pattern) = rewrite_deny_pattern(&parts.pattern) {
-                        rule.deny_patterns.push(pattern);
+                        rewrite_denies.push(pattern);
                     }
                 }
                 continue;
@@ -275,9 +317,26 @@ pub(super) fn parse_htaccess_file(
     // "Deny from all" plus "Allow from 127.0.0.1" is a local-only area, and CHAMP
     // is local-only, so only an unconditional deny becomes a 403 rule.
     rule.deny_all = denies && !allows_exception;
+    if !deny_wins {
+        rule.allow_patterns.extend(allowed_from_all);
+    }
+    if !rule.deny_all {
+        rule.allow_patterns.clear();
+    }
+    if rewrite_engine_off {
+        rule.front_controller = None;
+        rule.front_controller_pattern = None;
+        rule.front_controller_qsa = false;
+        rule.extensionless_php = false;
+    } else {
+        rule.deny_patterns.extend(rewrite_denies);
+    }
     // A pattern Caddy cannot take is dropped rather than breaking the config.
+    // (A dropped exception only refuses more.)
     let prefix = rule.request_prefix.clone();
     rule.deny_patterns
+        .retain(|pattern| caddy_regexp_usable(&deny_path_regexp(&prefix, pattern)));
+    rule.allow_patterns
         .retain(|pattern| caddy_regexp_usable(&deny_path_regexp(&prefix, pattern)));
 
     if rule.extensionless_php
@@ -324,8 +383,17 @@ fn closes_scoped_section(lower_line: &str) -> bool {
         .is_some_and(|rest| section_name(rest).is_some_and(|name| SCOPED_SECTIONS.contains(&name)))
 }
 
+/// Whether the line's directive and arguments are exactly `tokens`.
+fn tokens_are(lower_line: &str, tokens: &[&str]) -> bool {
+    lower_line.split_whitespace().eq(tokens.iter().copied())
+}
+
+/// `Deny from all` / `Require all denied`, as whole words: `Deny from
+/// allegro.pl` refuses one host only.
 fn denies_access(lower_line: &str) -> bool {
-    lower_line.contains("deny from all") || lower_line.contains("require all denied")
+    let mut tokens = lower_line.split_whitespace();
+    (tokens.next() == Some("deny") && tokens.next() == Some("from") && tokens.any(|t| t == "all"))
+        || tokens_are(lower_line, &["require", "all", "denied"])
 }
 
 fn allows_exception_line(lower_line: &str) -> bool {
@@ -371,12 +439,18 @@ fn glob_to_regexp(glob: &str) -> String {
 }
 
 /// A file-name regexp (matched against the last path segment, in any
-/// sub-folder) as a pattern over the path below the directory.
+/// sub-folder) as a pattern over the path below the directory. Each top-level
+/// alternative keeps its own `^`, and the match stays inside the last segment
+/// (see [`confine_to_file_name`]).
 fn file_name_deny_pattern(file_name_regexp: &str) -> String {
-    match file_name_regexp.strip_prefix('^') {
-        Some(anchored) => format!("(?:.*/)?(?:{anchored})"),
-        None => format!("(?:.*/)?[^/]*?(?:{file_name_regexp})"),
-    }
+    let alternatives: Vec<String> = top_level_alternatives(file_name_regexp)
+        .into_iter()
+        .map(|alternative| match alternative.strip_prefix('^') {
+            Some(anchored) => format!("(?:{})", confine_to_file_name(anchored)),
+            None => format!("[^/]*?(?:{})", confine_to_file_name(alternative)),
+        })
+        .collect();
+    format!("(?:.*/)?(?:{})[^/]*$", alternatives.join("|"))
 }
 
 /// A `RewriteRule` pattern (per-directory: matched against the path below the
@@ -385,10 +459,126 @@ fn rewrite_deny_pattern(pattern: &str) -> Option<String> {
     if pattern.starts_with('!') {
         return None;
     }
-    Some(match pattern.strip_prefix('^') {
-        Some(anchored) => format!("(?:{anchored})"),
-        None => format!(".*?(?:{pattern})"),
-    })
+    Some(format!("(?:{})", per_directory_regexp(pattern)))
+}
+
+/// A per-directory `RewriteRule` pattern (Apache searches it anywhere in the
+/// path below the directory) as a regexp anchored at the start of that path.
+/// Each top-level alternative keeps its own `^`: in `^private/|\.bak$` only
+/// the first one is anchored.
+fn per_directory_regexp(pattern: &str) -> String {
+    let relative = |alternative: &str| match alternative.strip_prefix('^') {
+        Some(anchored) => anchored.to_string(),
+        None => format!(".*?(?:{alternative})"),
+    };
+    match top_level_alternatives(pattern).as_slice() {
+        [single] => relative(single),
+        alternatives => format!(
+            "(?:{})",
+            alternatives
+                .iter()
+                .map(|alternative| format!("(?:{})", relative(alternative)))
+                .collect::<Vec<_>>()
+                .join("|")
+        ),
+    }
+}
+
+/// The length of the character class `class` starts with (`[` … `]`,
+/// POSIX `[:name:]` items and escapes included); the rest of the text when
+/// it is not closed (such a regexp does not compile anyway).
+fn class_len(class: &str) -> usize {
+    let mut index = 1;
+    if class[index..].starts_with('^') {
+        index += 1;
+    }
+    if class[index..].starts_with(']') {
+        index += 1; // a leading `]` is literal
+    }
+    while let Some(ch) = class[index..].chars().next() {
+        let rest = &class[index..];
+        if ch == '\\' {
+            index += 1 + rest[1..].chars().next().map_or(0, char::len_utf8);
+        } else if let Some(end) = rest.starts_with("[:").then(|| rest.find(":]")).flatten() {
+            index += end + 2;
+        } else if ch == ']' {
+            return index + 1;
+        } else {
+            index += ch.len_utf8();
+        }
+    }
+    class.len()
+}
+
+/// The length of the regexp item `rest` starts with: an escape, a class, or
+/// one character.
+fn item_len(rest: &str) -> usize {
+    match rest.chars().next() {
+        Some('\\') => 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+        Some('[') => class_len(rest),
+        Some(ch) => ch.len_utf8(),
+        None => 0,
+    }
+}
+
+/// `regexp` split at its top-level `|` (outside groups, classes, escapes).
+fn top_level_alternatives(regexp: &str) -> Vec<&str> {
+    let mut alternatives = Vec::new();
+    let (mut depth, mut start, mut index) = (0usize, 0, 0);
+    while index < regexp.len() {
+        let rest = &regexp[index..];
+        match rest.as_bytes()[0] {
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            b'|' if depth == 0 => {
+                alternatives.push(&regexp[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+        index += item_len(rest);
+    }
+    alternatives.push(&regexp[start..]);
+    alternatives
+}
+
+/// A class that matches nothing: Rust and Go both take it.
+const NEVER_MATCHES: &str = r"[^\s\S]";
+
+/// A file-name regexp that cannot match across a `/`: Apache tests the file
+/// name only, while Caddy matches the whole path. `.`, negated classes and
+/// `\D`/`\W`/`\S` leave out `/`, and a literal `/` (never in a file name)
+/// matches nothing. A positive class that lists `/` is kept as written.
+fn confine_to_file_name(regexp: &str) -> String {
+    let mut out = String::new();
+    let mut index = 0;
+    while index < regexp.len() {
+        let rest = &regexp[index..];
+        let len = item_len(rest);
+        let item = &rest[..len];
+        match item {
+            "." => out.push_str("[^/]"),
+            "/" | "\\/" => out.push_str(NEVER_MATCHES),
+            "\\D" => out.push_str(r"[^\d/]"),
+            "\\W" => out.push_str(r"[^\w/]"),
+            "\\S" => out.push_str(r"[^\s/]"),
+            class if class.starts_with("[^") && class.ends_with(']') && !class.contains('/') => {
+                out.push_str(&class[..class.len() - 1]);
+                out.push_str("/]");
+            }
+            other => out.push_str(other),
+        }
+        index += len;
+    }
+    out
+}
+
+/// `literal` as a regexp that Caddy can take: braces, which a Caddyfile
+/// token would read as a placeholder, are written as `\x7B` / `\x7D`.
+pub(super) fn literal_regexp(literal: &str) -> String {
+    regex::escape(literal)
+        .replace("\\{", "\\x7B")
+        .replace("\\}", "\\x7D")
 }
 
 /// The full `path_regexp` for a deny pattern under `prefix` (a URL path such
@@ -397,16 +587,120 @@ fn rewrite_deny_pattern(pattern: &str) -> Option<String> {
 pub(super) fn deny_path_regexp(prefix: &str, pattern: &str) -> String {
     format!(
         "(?i)^{}/{}",
-        regex::escape(prefix.trim_end_matches('/')),
+        literal_regexp(prefix.trim_end_matches('/')),
         pattern
     )
 }
 
-/// Whether Caddy can take `regexp` as a matcher token: valid RE2-style syntax
-/// (no look-around or backreferences, like Go's regexp) and no braces, which a
-/// Caddyfile reads as placeholders (`{2,3}` counts included).
+/// Whether Caddy can take `regexp` as a matcher token: no braces, which a
+/// Caddyfile reads as placeholders (`{2,3}` counts included), and syntax that
+/// Rust's regex and Go's RE2 (Caddy) both read the same way. A pattern Caddy
+/// refuses stops the web server for every project, so anything else is out.
 pub(super) fn caddy_regexp_usable(regexp: &str) -> bool {
-    !regexp.contains(['{', '}']) && regex::Regex::new(regexp).is_ok()
+    !regexp.contains(['{', '}']) && go_reads_like_rust(regexp) && regex::Regex::new(regexp).is_ok()
+}
+
+/// Escaped letters both engines read the same (`\pL`: a one-letter class).
+/// Others are Rust-only (`\<`, `\>` word boundaries) or Go-only (`\Q…\E`, octal).
+const PORTABLE_ESCAPES: &str = "dDsSwWbBAztnrfvaxpP";
+
+/// An allow-list check for syntax Rust's regex accepts but Go rejects or
+/// reads differently: a repetition of a repetition (PCRE possessive `a++`,
+/// `a*+`; only one lazy `?` may follow), flags other than `imsU` (`(?x)`,
+/// `(?u)`, `(?R)`), escapes outside [`PORTABLE_ESCAPES`] and punctuation, and
+/// nested classes or class set operations (`[a[b]]`, `&&`, `--`, `~~`).
+fn go_reads_like_rust(regexp: &str) -> bool {
+    #[derive(PartialEq)]
+    enum Previous {
+        Other,
+        Repeat,
+        Lazy,
+    }
+    let portable_escape = |escaped: char| {
+        if escaped.is_ascii_alphanumeric() {
+            PORTABLE_ESCAPES.contains(escaped)
+        } else {
+            escaped.is_ascii_punctuation() && !matches!(escaped, '<' | '>')
+        }
+    };
+    let mut previous = Previous::Other;
+    let mut index = 0;
+    while index < regexp.len() {
+        let rest = &regexp[index..];
+        let len = item_len(rest);
+        let item = &rest[..len];
+        if let Some(escaped) = item.strip_prefix('\\') {
+            if !escaped.chars().next().is_some_and(portable_escape) {
+                return false;
+            }
+        } else if item.starts_with('[') {
+            if !class_is_portable(item, portable_escape) {
+                return false;
+            }
+        } else if let Some(group) = rest.strip_prefix("(?") {
+            let Some(prefix_len) = group_prefix_len(group) else {
+                return false;
+            };
+            index += 2 + prefix_len;
+            previous = Previous::Other;
+            continue;
+        }
+        previous = match (item, previous) {
+            ("?", Previous::Repeat) => Previous::Lazy,
+            ("*" | "+" | "?", Previous::Repeat | Previous::Lazy) => return false,
+            ("*" | "+" | "?", _) => Previous::Repeat,
+            _ => Previous::Other,
+        };
+        index += len;
+    }
+    true
+}
+
+/// Whether a class reads the same in both engines (see [`go_reads_like_rust`]).
+fn class_is_portable(class: &str, portable_escape: impl Fn(char) -> bool) -> bool {
+    let mut index = 1;
+    let mut previous = '[';
+    while let Some(ch) = class[index..].chars().next() {
+        let rest = &class[index..];
+        if ch == '\\' {
+            match rest[1..].chars().next() {
+                Some(escaped) if portable_escape(escaped) => index += 1 + escaped.len_utf8(),
+                _ => return false,
+            }
+            previous = 'x';
+            continue;
+        }
+        if let Some(end) = rest.starts_with("[:").then(|| rest.find(":]")).flatten() {
+            index += end + 2;
+            previous = 'x';
+            continue;
+        }
+        if ch == '[' || (matches!(ch, '&' | '-' | '~') && previous == ch) {
+            return false;
+        }
+        previous = ch;
+        index += ch.len_utf8();
+    }
+    true
+}
+
+/// After `(?`: the length of a group's prefix both engines read alike, a
+/// named group (`P<name>` / `<name>`) or flags from `imsU-` ending in `:` or
+/// `)`; `None` for anything else (look-around, `(?x)`, ...).
+fn group_prefix_len(group: &str) -> Option<usize> {
+    if let Some(name) = group.strip_prefix("P<").or_else(|| group.strip_prefix('<')) {
+        let end = name.find('>')?;
+        let valid = end > 0
+            && name[..end]
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+        return valid.then_some(group.len() - name.len() + end + 1);
+    }
+    let end = group.find([':', ')'])?;
+    group[..end]
+        .chars()
+        .all(|flag| matches!(flag, 'i' | 'm' | 's' | 'U' | '-'))
+        .then_some(end + 1)
 }
 
 fn has_backreference(target: &str) -> bool {
@@ -449,12 +743,19 @@ impl RewriteRuleParts {
         self.flags.iter().any(|flag| flag == name)
     }
 
-    /// `[F]` (403) or `[G]` (410): Apache refuses the request.
+    /// `[F]` (403), `[G]` (410), or `[R=4xx]`: Apache refuses the request
+    /// (with a status outside 300-399, `R` drops the substitution and stops).
     fn forbids(&self) -> bool {
         self.has_flag("F")
             || self.has_flag("FORBIDDEN")
             || self.has_flag("G")
             || self.has_flag("GONE")
+            || self.flags.iter().any(|flag| {
+                flag.split_once('=')
+                    .filter(|(name, _)| matches!(*name, "R" | "REDIRECT"))
+                    .and_then(|(_, status)| status.trim().parse::<u16>().ok())
+                    .is_some_and(|status| (400..500).contains(&status))
+            })
     }
 }
 
@@ -471,14 +772,10 @@ pub(super) fn front_controller_rewrite(
     let mut target = target.to_string();
     let mut matcher_line = None;
     if let Some(pattern) = &rule.front_controller_pattern {
-        let relative = match pattern.strip_prefix('^') {
-            Some(anchored) => anchored.to_string(),
-            None => format!(".*?{pattern}"),
-        };
         let regexp = format!(
             "^{}/{}",
-            regex::escape(prefix.trim_end_matches('/')),
-            relative
+            literal_regexp(prefix.trim_end_matches('/')),
+            per_directory_regexp(pattern)
         );
         if caddy_regexp_usable(&regexp) {
             matcher_line = Some(format!(
@@ -526,12 +823,16 @@ pub(super) fn append_deny_pattern_rules(
     }
 }
 
+/// The line without surrounding whitespace, or `""` for a comment. Apache
+/// comments are whole lines starting with `#`; a `#` after a directive is
+/// part of it (`<FilesMatch "^#.*#$">`), not a comment.
 pub(super) fn strip_htaccess_comment(line: &str) -> String {
-    line.split_once('#')
-        .map(|(before, _)| before)
-        .unwrap_or(line)
-        .trim()
-        .to_string()
+    let line = line.trim();
+    if line.starts_with('#') {
+        String::new()
+    } else {
+        line.to_string()
+    }
 }
 
 pub(super) fn request_prefix_from_relative_path(relative_dir: &Path) -> String {
@@ -644,9 +945,30 @@ pub(super) fn join_url_path(prefix: &str, suffix: &str) -> String {
     }
 }
 
+/// Whether a Caddy `path` pattern would misread `prefix`: `{…}` is a
+/// placeholder, `%` makes it compare escape sequences, `*` is a wildcard.
+fn needs_path_regexp(prefix: &str) -> bool {
+    prefix.contains(['{', '}', '%', '*'])
+}
+
+/// A `path_regexp` line matching the request paths `regexp_suffix` allows
+/// right after `prefix` (case-insensitive, like `path`).
+fn prefix_regexp_line(prefix: &str, regexp_suffix: &str) -> String {
+    format!(
+        "        path_regexp {}\n",
+        caddy_token(&format!(
+            "(?i)^{}{regexp_suffix}",
+            literal_regexp(prefix.trim_end_matches('/'))
+        ))
+    )
+}
+
+/// The matcher line for `prefix` and everything below it (`None` for `/`).
 pub(super) fn caddy_path_matcher_line(prefix: &str) -> Option<String> {
     if prefix == "/" {
         None
+    } else if needs_path_regexp(prefix) {
+        Some(prefix_regexp_line(prefix, "(?:/|$)"))
     } else {
         Some(format!(
             "        path {} {}\n",
@@ -702,6 +1024,40 @@ pub(super) fn caddy_matcher_name(prefix: &str, index: usize, suffix: &str) -> St
     }
 }
 
+/// The files a whole-directory deny under `prefix` still serves
+/// (`<FilesMatch …> Allow from all`), as a `not path_regexp` line.
+pub(super) fn allow_exception_line(
+    rule: &HtaccessCompatibilityRule,
+    prefix: &str,
+) -> Option<String> {
+    (!rule.allow_patterns.is_empty()).then(|| {
+        let allowed = format!("(?:{})", rule.allow_patterns.join("|"));
+        format!(
+            "        not path_regexp {}\n",
+            caddy_token(&deny_path_regexp(prefix, &allowed))
+        )
+    })
+}
+
+/// A front controller matcher's prefix and capture lines. A matcher takes one
+/// `path_regexp`, and the capture regexp already starts with the prefix, so a
+/// prefix written as a regexp (see [`caddy_path_matcher_line`]) is left out.
+pub(super) fn push_prefix_and_capture(
+    content: &mut String,
+    path_line: Option<String>,
+    capture_line: Option<String>,
+) {
+    match (path_line, capture_line) {
+        (Some(path_line), Some(capture)) if path_line.trim_start().starts_with("path_regexp") => {
+            content.push_str(&capture)
+        }
+        (path_line, capture) => {
+            content.extend(path_line);
+            content.extend(capture);
+        }
+    }
+}
+
 /// A directory an `.htaccess` closes off must refuse PHP as well as static files.
 /// `respond` sorts after `handle` in Caddy, so a deny written with it would let
 /// every `handle` rule below execute the script first. (Rules are already sorted
@@ -721,6 +1077,9 @@ pub(super) fn append_htaccess_deny_rules(
                 content.push_str("        path /*\n");
                 content.push_str(&format!("        not path {}\n", DATABASE_TOOL_PATHS));
             }
+        }
+        if let Some(allowed) = allow_exception_line(rule, &rule.request_prefix) {
+            content.push_str(&allowed);
         }
         content.push_str("    }\n");
         content.push_str(&format!("    handle @{} {{\n", matcher));
@@ -771,6 +1130,8 @@ pub(super) fn append_htaccess_route_rules(
             content.push_str(&format!("    @{} {{\n", matcher));
             if rule.request_prefix == "/" {
                 content.push_str("        path */\n");
+            } else if needs_path_regexp(&rule.request_prefix) {
+                content.push_str(&prefix_regexp_line(&rule.request_prefix, "/(?:.*/)?$"));
             } else {
                 let prefix = rule.request_prefix.trim_end_matches('/');
                 content.push_str(&format!(
@@ -800,12 +1161,11 @@ pub(super) fn append_htaccess_route_rules(
             let (capture_line, target) =
                 front_controller_rewrite(rule, front_controller, &rule.request_prefix, &matcher);
             content.push_str(&format!("    @{} {{\n", matcher));
-            if let Some(path_line) = caddy_path_matcher_line(&rule.request_prefix) {
-                content.push_str(&path_line);
-            }
-            if let Some(capture_line) = capture_line {
-                content.push_str(&capture_line);
-            }
+            push_prefix_and_capture(
+                content,
+                caddy_path_matcher_line(&rule.request_prefix),
+                capture_line,
+            );
             content.push_str("        not path */ *.php\n");
             content.push_str("        not file {\n");
             content.push_str("            try_files {path} {path}/\n");
@@ -877,6 +1237,8 @@ pub(super) fn append_htaccess_no_browse_rules(
         content.push_str(&format!("    @{} {{\n", matcher));
         if rule.request_prefix == "/" {
             content.push_str("        path */\n");
+        } else if needs_path_regexp(&rule.request_prefix) {
+            content.push_str(&prefix_regexp_line(&rule.request_prefix, "(?:/(?:.*/)?)?$"));
         } else {
             let prefix = rule.request_prefix.trim_end_matches('/');
             content.push_str(&format!(

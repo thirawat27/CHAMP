@@ -16,7 +16,7 @@ const MAX_MAIL_TEXT: usize = 20_000;
 const MAX_LINKS: usize = 50;
 const MAX_ADDON_LOG_LINES: usize = 400;
 
-fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+pub(crate) fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key)
         .and_then(Value::as_str)
         .map(str::trim)
@@ -143,7 +143,7 @@ pub(super) async fn list_mail(args: &Value) -> Result<Value, String> {
 }
 
 /// Mailpit ids are short URL-safe strings; `latest` is the newest message.
-fn valid_mail_id(id: &str) -> bool {
+pub(crate) fn valid_mail_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && id
@@ -152,7 +152,7 @@ fn valid_mail_id(id: &str) -> bool {
 }
 
 /// `http(s)://` links in text or HTML, deduplicated, HTML entities decoded.
-pub(super) fn extract_links(texts: &[&str]) -> Vec<String> {
+pub(crate) fn extract_links(texts: &[&str]) -> Vec<String> {
     let mut links: Vec<String> = Vec::new();
     for text in texts {
         let mut rest = *text;
@@ -298,14 +298,18 @@ pub(super) async fn schema_tool(
     name: &str,
     args: &Value,
 ) -> Result<Value, String> {
+    // Arguments first: a missing one is the agent's to fix either way.
     let engine = database::parse_engine(args, active_database())?;
-    let port = database::running_port(&current_statuses(app).await?, engine)?;
     let db = required(args, "database")?.to_string();
-    let table = arg_str(args, "table").map(str::to_string);
     let describe = name == "describe_table";
+    let table = if describe {
+        Some(required(args, "table")?.to_string())
+    } else {
+        None
+    };
+    let port = database::running_port(&current_statuses(app).await?, engine)?;
     blocking(move || {
-        if describe {
-            let table = table.ok_or_else(|| "`table` is required.".to_string())?;
+        if let Some(table) = table {
             database::describe_table(engine, port, &db, &table)
         } else {
             database::list_tables(engine, port, &db)

@@ -11,18 +11,37 @@ use std::fs;
 use tauri::{AppHandle, Emitter};
 
 /// Installing runtimes without a configured SHA-256 is currently allowed because
-/// upstream projects do not publish stable per-platform checksums for every
-/// package in `runtime-config.json`. The user is not asked about this. A
-/// configured checksum that MISMATCHES still hard-fails regardless of this flag
-/// (see `finalize_downloaded_file`).
+/// not every upstream publishes one: MySQL (MD5/PGP only), PostgreSQL on macOS
+/// and Linux, static PHP builds, and the adminer.org fallback install on TLS
+/// alone. Caddy, Adminer (GitHub), phpMyAdmin, PHP on Windows, and PostgreSQL
+/// on Windows get their checksum from the catalog refresh. The user is not
+/// asked about this. A configured checksum that MISMATCHES still hard-fails
+/// regardless of this flag (see `finalize_downloaded_file`).
 const ALLOW_UNVERIFIED_RUNTIME_DOWNLOADS: bool = true;
 
-/// Emit runtime download progress to the frontend.
-pub(super) fn downloader_for(selection: PackageSelection) -> RuntimeDownloader {
+/// The only way commands get a downloader that installs: it first refreshes
+/// the catalog entries of exactly what will be downloaded (`selection` minus
+/// `skip`), so a first install resolves the newest upstream release instead of
+/// the embedded catalog. A failed lookup is logged and that component installs
+/// from the last known catalog; it never fails the install.
+pub(super) async fn install_downloader(
+    selection: PackageSelection,
+    skip: &[&str],
+) -> RuntimeDownloader {
+    let report = crate::runtime::packages::refresh_for_install(&selection, skip).await;
+    if !report.refreshed.is_empty() {
+        eprintln!(
+            "Runtime catalog refreshed before install: {}",
+            report.refreshed.join(", ")
+        );
+    }
+    // Built after the refresh: `with_packages` resolves stale manager ids
+    // against the refreshed catalog.
     RuntimeDownloader::with_packages(selection)
         .allow_unverified_checksums(ALLOW_UNVERIFIED_RUNTIME_DOWNLOADS)
 }
 
+/// Emit runtime download progress to the frontend.
 pub(super) fn progress_emitter(app: &AppHandle) -> crate::runtime::downloader::ProgressCallback {
     let app = app.clone();
     Box::new(move |progress| {
@@ -86,7 +105,8 @@ pub async fn download_runtime_with_packages(
     app: AppHandle,
 ) -> Result<String, String> {
     package_selection.validate_path_ids()?;
-    downloader_for(package_selection)
+    install_downloader(package_selection, &[])
+        .await
         .download_all(progress_emitter(&app))
         .await?;
 
@@ -169,7 +189,8 @@ pub async fn download_runtime_with_skip(
     package_selection.validate_path_ids()?;
     let skip_refs: Vec<&str> = skip_list.iter().map(String::as_str).collect();
 
-    downloader_for(package_selection)
+    install_downloader(package_selection, &skip_refs)
+        .await
         .download_all_with_skip(progress_emitter(&app), &skip_refs)
         .await?;
 
@@ -180,4 +201,38 @@ pub async fn download_runtime_with_skip(
 #[tauri::command]
 pub async fn check_system_dependencies() -> DependencyCheckResult {
     crate::runtime::deps::check_system_dependencies()
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every command that downloads runtimes must get its downloader from
+    /// `install_downloader`, which refreshes the catalog first; otherwise a
+    /// first install could use the stale embedded catalog.
+    #[test]
+    fn every_install_path_refreshes_the_catalog_first() {
+        let sources = [
+            ("runtime.rs", include_str!("runtime.rs")),
+            ("database.rs", include_str!("database.rs")),
+            ("php.rs", include_str!("php.rs")),
+        ];
+        let mut install_calls = 0;
+        for (file, source) in sources {
+            let source = source.split("#[cfg(test)]").next().unwrap_or(source);
+            for (index, _) in source.match_indices(".download_all") {
+                install_calls += 1;
+                let function_start = source[..index].rfind("fn ").unwrap_or(0);
+                assert!(
+                    source[function_start..index].contains("install_downloader("),
+                    "{file}: a download at byte {index} does not use install_downloader"
+                );
+            }
+            if file != "runtime.rs" {
+                assert!(
+                    !source.contains("with_packages("),
+                    "{file} builds a downloader without refreshing the catalog"
+                );
+            }
+        }
+        assert_eq!(install_calls, 4, "an install path was added or removed");
+    }
 }

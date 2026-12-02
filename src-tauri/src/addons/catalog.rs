@@ -1,8 +1,10 @@
-//! Pinned downloads for the optional services.
+//! Where each optional service is published, and which release file to take.
 //!
-//! Every archive is pinned to an exact release and its SHA-256 (taken from the
-//! GitHub release asset digests), so an add-on is never installed unverified.
-//! To update one, change the version, URL, and checksum together.
+//! Nothing here names a version, URL, or checksum. At install time CHAMP asks
+//! GitHub for the newest stable release with a file matching the platform's
+//! asset name (`crate::upstream`), and installs it only after checking the
+//! SHA-256 GitHub stores for that file. A file without one is never offered,
+//! so an add-on is never installed unverified.
 //!
 //! Redis publishes no official Windows build; CHAMP uses the community build
 //! most Windows stacks ship. On macOS and Linux CHAMP uses a `redis-server`
@@ -19,232 +21,186 @@ pub(super) enum ArchiveFormat {
     Binary,
 }
 
+/// Stands for the release version (without a leading `v`) in an asset name.
+const VERSION: &str = "{version}";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct AddonDownload {
-    pub url: &'static str,
-    pub sha256: &'static str,
+    /// GitHub `owner/repo` that publishes the releases.
+    pub owner: &'static str,
+    pub repo: &'static str,
+    /// The release file for this platform; `{version}` stands for the
+    /// release version. Only an exact match is taken, so enterprise builds,
+    /// `-latest` copies, checksum lists, and other platforms never are.
+    pub asset: &'static str,
     pub format: ArchiveFormat,
-    /// The server executable inside the archive, with `/` separators.
+    /// File name of the server executable. Archives may nest it in a folder
+    /// named after the version, so it is searched for after unpacking.
     pub binary: &'static str,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct AddonPackage {
-    pub version: &'static str,
-    /// `None`: no portable build for this platform; use a system install.
-    pub download: Option<AddonDownload>,
+impl AddonDownload {
+    /// Whether `name` is this platform's file of release `version`.
+    pub fn matches(&self, name: &str, version: &str) -> bool {
+        // Real versions start with a digit; this keeps tags such as `latest`
+        // or `nightly` out even if they are published as stable releases.
+        version.starts_with(|c: char| c.is_ascii_digit())
+            && version
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+' | '_'))
+            && name == self.asset.replace(VERSION, version)
+    }
 }
 
-const REDIS_VERSION: &str = "8.10.3";
-const MAILPIT_VERSION: &str = "1.34.0";
-/// 1.56.2 shipped without an Apple Silicon build, so 1.56.1 is pinned.
-const MEILISEARCH_VERSION: &str = "1.56.1";
+const fn github(
+    owner: &'static str,
+    repo: &'static str,
+    asset: &'static str,
+    format: ArchiveFormat,
+    binary: &'static str,
+) -> Option<AddonDownload> {
+    Some(AddonDownload {
+        owner,
+        repo,
+        asset,
+        format,
+        binary,
+    })
+}
 
-/// Windows on ARM runs these x64 builds through its built-in emulation.
-const REDIS_WINDOWS_X64: AddonDownload = AddonDownload {
-    url: "https://github.com/redis-windows/redis-windows/releases/download/8.10.3/Redis-8.10.3-Windows-x64-msys2.zip",
-    sha256: "af16df340525b431e9ec8dabfd625d5e7a233f82805b5418819904ea909c447f",
-    format: ArchiveFormat::Zip,
-    binary: "Redis-8.10.3-Windows-x64-msys2/redis-server.exe",
-};
+fn redis_download(os: &str, arch: &str) -> Option<AddonDownload> {
+    match (os, arch) {
+        // Windows on ARM runs the x64 build through its built-in emulation.
+        ("windows", "x86_64" | "aarch64") => github(
+            "redis-windows",
+            "redis-windows",
+            "Redis-{version}-Windows-x64-msys2.zip",
+            ArchiveFormat::Zip,
+            "redis-server.exe",
+        ),
+        _ => None,
+    }
+}
 
 fn mailpit_download(os: &str, arch: &str) -> Option<AddonDownload> {
-    let (url, sha256, format, binary) = match (os, arch) {
+    let (asset, format, binary) = match (os, arch) {
         ("windows", "x86_64") => (
-            "https://github.com/axllent/mailpit/releases/download/v1.34.0/mailpit-windows-amd64.zip",
-            "8f080d41374bf22686606374a0a483c8563c1bf29ae078179792392ff8c911d7",
+            "mailpit-windows-amd64.zip",
             ArchiveFormat::Zip,
             "mailpit.exe",
         ),
         ("windows", "aarch64") => (
-            "https://github.com/axllent/mailpit/releases/download/v1.34.0/mailpit-windows-arm64.zip",
-            "59ccb08fb30660e9f0e3f8a721abc32a4aca88ba37cea004ec69940245d8554e",
+            "mailpit-windows-arm64.zip",
             ArchiveFormat::Zip,
             "mailpit.exe",
         ),
         ("linux", "x86_64") => (
-            "https://github.com/axllent/mailpit/releases/download/v1.34.0/mailpit-linux-amd64.tar.gz",
-            "af236b42f171b1c74f0ac5ff444f44d36f2f2ecc0134f5a2f1d4e307e56a0d2c",
+            "mailpit-linux-amd64.tar.gz",
             ArchiveFormat::TarGz,
             "mailpit",
         ),
         ("linux", "aarch64") => (
-            "https://github.com/axllent/mailpit/releases/download/v1.34.0/mailpit-linux-arm64.tar.gz",
-            "179f3fe9642edb3a123edc613003e45641869c5b2728c2076c7bef1c3e09dd01",
+            "mailpit-linux-arm64.tar.gz",
             ArchiveFormat::TarGz,
             "mailpit",
         ),
         ("macos", "x86_64") => (
-            "https://github.com/axllent/mailpit/releases/download/v1.34.0/mailpit-darwin-amd64.tar.gz",
-            "a497582d4e9f9a5d0eea84f8622530533dce0797cf8a4952bd7a59487e5d9c7c",
+            "mailpit-darwin-amd64.tar.gz",
             ArchiveFormat::TarGz,
             "mailpit",
         ),
         ("macos", "aarch64") => (
-            "https://github.com/axllent/mailpit/releases/download/v1.34.0/mailpit-darwin-arm64.tar.gz",
-            "32933e0bd17e9738f19ab2eb5ec4d50e183448c9f29ba97e762d418a0f72e854",
+            "mailpit-darwin-arm64.tar.gz",
             ArchiveFormat::TarGz,
             "mailpit",
         ),
         _ => return None,
     };
-    Some(AddonDownload {
-        url,
-        sha256,
-        format,
-        binary,
-    })
+    github("axllent", "mailpit", asset, format, binary)
 }
 
+/// Releases also carry `meilisearch-enterprise-*` builds; only the community
+/// edition matches. A release missing a platform's build (1.56.2 had no Apple
+/// Silicon one) is skipped for an older release that has it.
 fn meilisearch_download(os: &str, arch: &str) -> Option<AddonDownload> {
-    let (url, sha256, binary) = match (os, arch) {
+    let (asset, binary) = match (os, arch) {
         // Windows on ARM runs the x64 build through its built-in emulation.
-        ("windows", "x86_64" | "aarch64") => (
-            "https://github.com/meilisearch/meilisearch/releases/download/v1.56.1/meilisearch-windows-amd64.exe",
-            "ac6d2506cafe862c93a6add533e125a19852339ec21303413120bde84aad3a48",
-            "meilisearch.exe",
-        ),
-        ("linux", "x86_64") => (
-            "https://github.com/meilisearch/meilisearch/releases/download/v1.56.1/meilisearch-linux-amd64",
-            "b2c7a647d4cdfdd7a901466bfd6797077b849e90f5eb2c0f5b1d05869592e27e",
-            "meilisearch",
-        ),
-        ("linux", "aarch64") => (
-            "https://github.com/meilisearch/meilisearch/releases/download/v1.56.1/meilisearch-linux-aarch64",
-            "f73987f92b094fd15b79956f9bfc9e8fc7294ad6ad610ebf8a4403c170890726",
-            "meilisearch",
-        ),
-        ("macos", "x86_64") => (
-            "https://github.com/meilisearch/meilisearch/releases/download/v1.56.1/meilisearch-macos-amd64",
-            "cfd3d4214df99a0270227924cedb62f4db6a857c2ec26723a33b3086f59c3985",
-            "meilisearch",
-        ),
-        ("macos", "aarch64") => (
-            "https://github.com/meilisearch/meilisearch/releases/download/v1.56.1/meilisearch-macos-apple-silicon",
-            "293b48304c8452cf67c5ab3f5882e542bfe63d52f357bb155f576412cb6f739d",
-            "meilisearch",
-        ),
+        ("windows", "x86_64" | "aarch64") => ("meilisearch-windows-amd64.exe", "meilisearch.exe"),
+        ("linux", "x86_64") => ("meilisearch-linux-amd64", "meilisearch"),
+        ("linux", "aarch64") => ("meilisearch-linux-aarch64", "meilisearch"),
+        ("macos", "x86_64") => ("meilisearch-macos-amd64", "meilisearch"),
+        ("macos", "aarch64") => ("meilisearch-macos-apple-silicon", "meilisearch"),
         _ => return None,
     };
-    Some(AddonDownload {
-        url,
-        sha256,
-        format: ArchiveFormat::Binary,
+    github(
+        "meilisearch",
+        "meilisearch",
+        asset,
+        ArchiveFormat::Binary,
         binary,
-    })
+    )
 }
-
-/// 6.10.3 is the newest release that is at least two weeks old.
-const CENTRIFUGO_VERSION: &str = "6.10.3";
-/// 1.0.5 and 1.0.6 were under two weeks old when this was pinned.
-const RUSTFS_VERSION: &str = "1.0.4";
 
 fn centrifugo_download(os: &str, arch: &str) -> Option<AddonDownload> {
-    let (url, sha256, format, binary) = match (os, arch) {
+    let (asset, format, binary) = match (os, arch) {
         // Windows on ARM runs the x64 build through its built-in emulation.
         ("windows", "x86_64" | "aarch64") => (
-            "https://github.com/centrifugal/centrifugo/releases/download/v6.10.3/centrifugo_6.10.3_windows_amd64.zip",
-            "794300b83b76b81738acf87d77d2a3c191e548a26496d4bbad78f5399a523066",
+            "centrifugo_{version}_windows_amd64.zip",
             ArchiveFormat::Zip,
             "centrifugo.exe",
         ),
         ("linux", "x86_64") => (
-            "https://github.com/centrifugal/centrifugo/releases/download/v6.10.3/centrifugo_6.10.3_linux_amd64.tar.gz",
-            "780bfd4d1266746c3a8bbc66d2ffe66d7bac8917bfa9218b46c83771a1e669d5",
+            "centrifugo_{version}_linux_amd64.tar.gz",
             ArchiveFormat::TarGz,
             "centrifugo",
         ),
         ("linux", "aarch64") => (
-            "https://github.com/centrifugal/centrifugo/releases/download/v6.10.3/centrifugo_6.10.3_linux_arm64.tar.gz",
-            "d332630f8aeaf045845206ab74061c77ee0ac8746d788743959c59764ca22071",
+            "centrifugo_{version}_linux_arm64.tar.gz",
             ArchiveFormat::TarGz,
             "centrifugo",
         ),
         ("macos", "x86_64") => (
-            "https://github.com/centrifugal/centrifugo/releases/download/v6.10.3/centrifugo_6.10.3_darwin_amd64.tar.gz",
-            "d1424c17821e41b0aaebf9a054b0cdd7982d7d4674c22b2db0435000872ff2d3",
+            "centrifugo_{version}_darwin_amd64.tar.gz",
             ArchiveFormat::TarGz,
             "centrifugo",
         ),
         ("macos", "aarch64") => (
-            "https://github.com/centrifugal/centrifugo/releases/download/v6.10.3/centrifugo_6.10.3_darwin_arm64.tar.gz",
-            "8a6854615b8296027966b88d73bf5576a084002b40fc46c4e82afb458cdbe78f",
+            "centrifugo_{version}_darwin_arm64.tar.gz",
             ArchiveFormat::TarGz,
             "centrifugo",
         ),
         _ => return None,
     };
-    Some(AddonDownload {
-        url,
-        sha256,
-        format,
-        binary,
-    })
+    github("centrifugal", "centrifugo", asset, format, binary)
 }
 
-/// RustFS has no Intel Mac build; musl builds run on any Linux.
+/// RustFS has no Intel Mac build; musl builds run on any Linux. Releases also
+/// carry unversioned `-latest` copies, which are never taken.
 fn rustfs_download(os: &str, arch: &str) -> Option<AddonDownload> {
-    let (url, sha256, binary) = match (os, arch) {
-        ("windows", "x86_64" | "aarch64") => (
-            "https://github.com/rustfs/rustfs/releases/download/1.0.4/rustfs-windows-x86_64-v1.0.4.zip",
-            "2e3af0b187dd70435dfdefe5f61aae7eede5a21fc9a2a2f07e289f727adbcfa6",
-            "rustfs.exe",
-        ),
-        ("linux", "x86_64") => (
-            "https://github.com/rustfs/rustfs/releases/download/1.0.4/rustfs-linux-x86_64-musl-v1.0.4.zip",
-            "4924ad4b699b9f59943051efedae2d1eb6d4cac503a1b0384c4b25f7c2c31b5c",
-            "rustfs",
-        ),
-        ("linux", "aarch64") => (
-            "https://github.com/rustfs/rustfs/releases/download/1.0.4/rustfs-linux-aarch64-musl-v1.0.4.zip",
-            "81414fd0e41969f4f5c2e0555951cee76d3f224c112c269c80f52b31276f187a",
-            "rustfs",
-        ),
-        ("macos", "aarch64") => (
-            "https://github.com/rustfs/rustfs/releases/download/1.0.4/rustfs-macos-aarch64-v1.0.4.zip",
-            "49057482769d7904ef95dc40457d71122f48cbb8e9e0725a0817a3ec6daf8270",
-            "rustfs",
-        ),
+    let (asset, binary) = match (os, arch) {
+        ("windows", "x86_64" | "aarch64") => ("rustfs-windows-x86_64-v{version}.zip", "rustfs.exe"),
+        ("linux", "x86_64") => ("rustfs-linux-x86_64-musl-v{version}.zip", "rustfs"),
+        ("linux", "aarch64") => ("rustfs-linux-aarch64-musl-v{version}.zip", "rustfs"),
+        ("macos", "aarch64") => ("rustfs-macos-aarch64-v{version}.zip", "rustfs"),
         _ => return None,
     };
-    Some(AddonDownload {
-        url,
-        sha256,
-        format: ArchiveFormat::Zip,
-        binary,
-    })
+    github("rustfs", "rustfs", asset, ArchiveFormat::Zip, binary)
 }
 
-/// The package CHAMP installs for `kind` on the given OS/arch
-/// (`std::env::consts` values).
-pub(super) fn package_for(kind: AddonKind, os: &str, arch: &str) -> AddonPackage {
-    let windows = os == "windows" && matches!(arch, "x86_64" | "aarch64");
+/// What CHAMP downloads for `kind` on the given OS/arch (`std::env::consts`
+/// values); `None` when there is no portable build (use a system install).
+pub(super) fn download_for(kind: AddonKind, os: &str, arch: &str) -> Option<AddonDownload> {
     match kind {
-        AddonKind::Redis => AddonPackage {
-            version: REDIS_VERSION,
-            download: windows.then_some(REDIS_WINDOWS_X64),
-        },
-        AddonKind::Mailpit => AddonPackage {
-            version: MAILPIT_VERSION,
-            download: mailpit_download(os, arch),
-        },
-        AddonKind::Meilisearch => AddonPackage {
-            version: MEILISEARCH_VERSION,
-            download: meilisearch_download(os, arch),
-        },
-        AddonKind::Centrifugo => AddonPackage {
-            version: CENTRIFUGO_VERSION,
-            download: centrifugo_download(os, arch),
-        },
-        AddonKind::Rustfs => AddonPackage {
-            version: RUSTFS_VERSION,
-            download: rustfs_download(os, arch),
-        },
+        AddonKind::Redis => redis_download(os, arch),
+        AddonKind::Mailpit => mailpit_download(os, arch),
+        AddonKind::Meilisearch => meilisearch_download(os, arch),
+        AddonKind::Centrifugo => centrifugo_download(os, arch),
+        AddonKind::Rustfs => rustfs_download(os, arch),
     }
 }
 
-pub(super) fn current_package(kind: AddonKind) -> AddonPackage {
-    package_for(kind, std::env::consts::OS, std::env::consts::ARCH)
+pub(super) fn current_download(kind: AddonKind) -> Option<AddonDownload> {
+    download_for(kind, std::env::consts::OS, std::env::consts::ARCH)
 }
 
 /// What to tell the user when there is no portable build to download.

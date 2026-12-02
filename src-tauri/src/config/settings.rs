@@ -431,6 +431,8 @@ impl AppSettings {
             || self.mysql_port == 0
             || self.postgresql_port == 0
             || self.https_port == 0
+            // Port 0 would bind a random port while the status shows `:0`.
+            || (self.agent_connector_enabled && self.agent_connector_port == 0)
         {
             errors.push("Port numbers must be greater than 0".to_string());
         }

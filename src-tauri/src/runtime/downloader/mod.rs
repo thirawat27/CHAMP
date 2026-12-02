@@ -8,8 +8,8 @@ use std::time::Duration;
 mod component;
 mod extract;
 mod fetch;
-mod install;
-mod verify;
+pub(crate) mod install;
+pub(crate) mod verify;
 
 pub use crate::runtime::platform::Platform;
 pub use install::{

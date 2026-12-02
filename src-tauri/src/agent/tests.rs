@@ -142,3 +142,60 @@ fn tool_schemas_are_objects() {
         assert_eq!(tool["inputSchema"]["type"], "object", "{}", tool["name"]);
     }
 }
+
+#[test]
+fn a_slow_tool_answers_still_running_and_keeps_going() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    let finished = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&finished);
+    let reply = tauri::async_runtime::block_on(finish_within(
+        Duration::from_millis(50),
+        "install_php_version",
+        async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            flag.store(true, Ordering::SeqCst);
+            Ok(serde_json::json!({}))
+        },
+    ))
+    .unwrap();
+    assert_eq!(reply["isError"], false);
+    assert_eq!(reply["structuredContent"]["status"], "running");
+    assert!(reply["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("install_php_version"));
+    // The client got its answer; the work itself was not cancelled.
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(finished.load(Ordering::SeqCst));
+}
+
+#[test]
+fn a_fast_tool_returns_its_own_result_and_a_panic_is_a_tool_error() {
+    use std::time::Duration;
+    let fast = tauri::async_runtime::block_on(finish_within(
+        Duration::from_secs(5),
+        "get_status",
+        async { Ok(serde_json::json!({ "ok": true })) },
+    ))
+    .unwrap();
+    assert_eq!(fast["ok"], true);
+
+    let panicked = tauri::async_runtime::block_on(finish_within(
+        Duration::from_secs(5),
+        "get_status",
+        async { panic!("boom") },
+    ))
+    .unwrap();
+    assert_eq!(panicked["isError"], true);
+}
+
+#[test]
+fn tool_errors_carry_no_structured_content() {
+    let error = tool_error("nope");
+    assert_eq!(error["isError"], true);
+    assert!(error.get("structuredContent").is_none());
+    assert_eq!(error["content"][0]["type"], "text");
+}

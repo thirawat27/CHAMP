@@ -1,5 +1,5 @@
-use super::catalog::{package_for, system_install_hint, ArchiveFormat};
-use super::install::{relative_path, swap_in, unpack_into_staging, MARKER_FILE};
+use super::catalog::{download_for, system_install_hint, ArchiveFormat};
+use super::install::{find_binary, relative_path, swap_in, unpack_into_staging, MARKER_FILE};
 use crate::archive::extract_tar_gz;
 
 fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {
@@ -35,67 +35,226 @@ fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
 
 // --- catalog ---------------------------------------------------------------
 
+/// Release files as upstream publishes them, tricky neighbours included:
+/// other platforms and arches, enterprise builds, unversioned `-latest`
+/// copies, checksum lists, packages, and a file left from an older version.
+fn release_files(kind: AddonKind) -> (&'static str, Vec<&'static str>) {
+    match kind {
+        AddonKind::Redis => (
+            "8.10.3",
+            vec![
+                "Redis-8.10.3-Windows-x64-cygwin.zip",
+                "Redis-8.10.3-Windows-x64-cygwin-with-Service.zip",
+                "Redis-8.10.3-Windows-x64-msys2.zip",
+                "Redis-8.10.3-Windows-x64-msys2-with-Service.zip",
+                "Redis-8.10.3-Windows-x64-msys2.zip.sha256",
+                "Redis-8.10.2-Windows-x64-msys2.zip",
+                "sha256sums.txt",
+            ],
+        ),
+        AddonKind::Mailpit => (
+            "1.34.0",
+            vec![
+                "checksums.txt",
+                "mailpit-darwin-amd64.tar.gz",
+                "mailpit-darwin-arm64.tar.gz",
+                "mailpit-linux-386.tar.gz",
+                "mailpit-linux-amd64.tar.gz",
+                "mailpit-linux-amd64.tar.gz.sbom.json",
+                "mailpit-linux-arm.tar.gz",
+                "mailpit-linux-arm64.tar.gz",
+                "mailpit-windows-386.zip",
+                "mailpit-windows-amd64.zip",
+                "mailpit-windows-arm64.zip",
+                "mailpit_1.34.0_linux_amd64.deb",
+                "mailpit_1.34.0_linux_amd64.rpm",
+            ],
+        ),
+        AddonKind::Meilisearch => (
+            "1.57.0",
+            vec![
+                "meilisearch-enterprise-linux-aarch64",
+                "meilisearch-enterprise-linux-amd64",
+                "meilisearch-enterprise-macos-amd64",
+                "meilisearch-enterprise-macos-apple-silicon",
+                "meilisearch-enterprise-windows-amd64.exe",
+                "meilisearch-linux-aarch64",
+                "meilisearch-linux-amd64",
+                "meilisearch-macos-amd64",
+                "meilisearch-macos-apple-silicon",
+                "meilisearch-openapi.json",
+                "meilisearch-windows-amd64.exe",
+                "meilisearch.deb",
+            ],
+        ),
+        AddonKind::Centrifugo => (
+            "6.10.4",
+            vec![
+                "centrifugo_6.10.3_windows_amd64.zip",
+                "centrifugo_6.10.4_checksums.txt",
+                "centrifugo_6.10.4_darwin_amd64.tar.gz",
+                "centrifugo_6.10.4_darwin_arm64.tar.gz",
+                "centrifugo_6.10.4_freebsd_amd64.tar.gz",
+                "centrifugo_6.10.4_linux_386.tar.gz",
+                "centrifugo_6.10.4_linux_amd64.deb",
+                "centrifugo_6.10.4_linux_amd64.rpm",
+                "centrifugo_6.10.4_linux_amd64.tar.gz",
+                "centrifugo_6.10.4_linux_arm64.tar.gz",
+                "centrifugo_6.10.4_linux_armv6.tar.gz",
+                "centrifugo_6.10.4_windows_386.zip",
+                "centrifugo_6.10.4_windows_amd64.zip",
+                "centrifugo_6.10.4_windows_arm64.zip",
+            ],
+        ),
+        AddonKind::Rustfs => (
+            "1.0.6",
+            vec![
+                "rustfs-1.0.6.sha256sums.txt",
+                "rustfs-1.0.6.x86_64.rpm",
+                "rustfs-linux-aarch64-gnu-latest.zip",
+                "rustfs-linux-aarch64-gnu-v1.0.6.zip",
+                "rustfs-linux-aarch64-musl-latest.zip",
+                "rustfs-linux-aarch64-musl-v1.0.6.zip",
+                "rustfs-linux-x86_64-gnu-v1.0.6.zip",
+                "rustfs-linux-x86_64-musl-latest.zip",
+                "rustfs-linux-x86_64-musl-v1.0.6.zip",
+                "rustfs-linux-x86_64-musl-v1.0.6.zip.sha256",
+                "rustfs-macos-aarch64-latest.zip",
+                "rustfs-macos-aarch64-v1.0.6.zip",
+                "rustfs-windows-x86_64-latest.zip",
+                "rustfs-windows-x86_64-v1.0.6.zip",
+                "rustfs_1.0.6_amd64.deb",
+            ],
+        ),
+    }
+}
+
+/// The file each platform must take from `release_files`, `None` where
+/// CHAMP has no portable build. Windows on ARM runs x64 builds through
+/// emulation unless upstream ships an ARM one (Mailpit).
+fn expected_file(kind: AddonKind, os: &str, arch: &str) -> Option<&'static str> {
+    Some(match (kind, os, arch) {
+        (AddonKind::Redis, "windows", _) => "Redis-8.10.3-Windows-x64-msys2.zip",
+        (AddonKind::Redis, _, _) => return None,
+        (AddonKind::Mailpit, "windows", "x86_64") => "mailpit-windows-amd64.zip",
+        (AddonKind::Mailpit, "windows", _) => "mailpit-windows-arm64.zip",
+        (AddonKind::Mailpit, "linux", "x86_64") => "mailpit-linux-amd64.tar.gz",
+        (AddonKind::Mailpit, "linux", _) => "mailpit-linux-arm64.tar.gz",
+        (AddonKind::Mailpit, "macos", "x86_64") => "mailpit-darwin-amd64.tar.gz",
+        (AddonKind::Mailpit, "macos", _) => "mailpit-darwin-arm64.tar.gz",
+        (AddonKind::Meilisearch, "windows", _) => "meilisearch-windows-amd64.exe",
+        (AddonKind::Meilisearch, "linux", "x86_64") => "meilisearch-linux-amd64",
+        (AddonKind::Meilisearch, "linux", _) => "meilisearch-linux-aarch64",
+        (AddonKind::Meilisearch, "macos", "x86_64") => "meilisearch-macos-amd64",
+        (AddonKind::Meilisearch, "macos", _) => "meilisearch-macos-apple-silicon",
+        (AddonKind::Centrifugo, "windows", _) => "centrifugo_6.10.4_windows_amd64.zip",
+        (AddonKind::Centrifugo, "linux", "x86_64") => "centrifugo_6.10.4_linux_amd64.tar.gz",
+        (AddonKind::Centrifugo, "linux", _) => "centrifugo_6.10.4_linux_arm64.tar.gz",
+        (AddonKind::Centrifugo, "macos", "x86_64") => "centrifugo_6.10.4_darwin_amd64.tar.gz",
+        (AddonKind::Centrifugo, "macos", _) => "centrifugo_6.10.4_darwin_arm64.tar.gz",
+        (AddonKind::Rustfs, "windows", _) => "rustfs-windows-x86_64-v1.0.6.zip",
+        (AddonKind::Rustfs, "linux", "x86_64") => "rustfs-linux-x86_64-musl-v1.0.6.zip",
+        (AddonKind::Rustfs, "linux", _) => "rustfs-linux-aarch64-musl-v1.0.6.zip",
+        (AddonKind::Rustfs, "macos", "x86_64") => return None,
+        (AddonKind::Rustfs, "macos", _) => "rustfs-macos-aarch64-v1.0.6.zip",
+        _ => return None,
+    })
+}
+
 #[test]
-fn every_download_is_pinned_https_with_a_sha256() {
+fn every_platform_takes_exactly_its_own_release_file() {
     for kind in ALL_ADDONS {
+        let (version, files) = release_files(kind);
         for (os, arch) in PLATFORMS {
-            let package = package_for(kind, os, arch);
-            assert!(!package.version.is_empty());
-            let Some(download) = package.download else {
-                continue;
+            let picked: Vec<&str> = match download_for(kind, os, arch) {
+                Some(download) => files
+                    .iter()
+                    .copied()
+                    .filter(|name| download.matches(name, version))
+                    .collect(),
+                None => Vec::new(),
             };
-            assert!(
-                download.url.starts_with("https://github.com/"),
-                "{kind:?} {os}/{arch}: {}",
-                download.url
-            );
-            assert!(
-                download.url.contains(package.version),
-                "{kind:?} URL must match its pinned version"
-            );
-            assert_eq!(download.sha256.len(), 64, "{kind:?} {os}/{arch}");
-            assert!(download.sha256.chars().all(|c| c.is_ascii_hexdigit()));
-            assert!(relative_path(download.binary).is_some());
-            let zip = download.url.ends_with(".zip");
-            assert_eq!(
-                zip,
-                download.format == ArchiveFormat::Zip,
-                "{}",
-                download.url
-            );
-            let archive = download.url.ends_with(".zip") || download.url.ends_with(".tar.gz");
-            assert_eq!(
-                archive,
-                download.format != ArchiveFormat::Binary,
-                "{}",
-                download.url
-            );
-            assert_eq!(os == "windows", download.binary.ends_with(".exe"));
+            let expected: Vec<&str> = expected_file(kind, os, arch).into_iter().collect();
+            assert_eq!(picked, expected, "{kind:?} {os}/{arch}");
         }
     }
 }
 
 #[test]
-fn mailpit_and_meilisearch_download_everywhere_and_redis_only_on_windows() {
+fn the_catalog_names_no_version_url_or_checksum() {
+    for kind in ALL_ADDONS {
+        for (os, arch) in PLATFORMS {
+            let Some(download) = download_for(kind, os, arch) else {
+                continue;
+            };
+            assert!(!download.owner.is_empty() && !download.repo.is_empty());
+            for text in [
+                download.owner,
+                download.repo,
+                download.asset,
+                download.binary,
+            ] {
+                assert!(!text.contains('/') && !text.contains(':'), "{text}");
+                assert!(!install::is_sha256(text), "{text}");
+            }
+            // A version only ever comes from the release, never the catalog.
+            let digits_outside_placeholder = download
+                .asset
+                .replace("{version}", "")
+                .replace("amd64", "")
+                .replace("arm64", "")
+                .replace("x86_64", "")
+                .replace("aarch64", "")
+                .replace("x64", "")
+                .replace("msys2", "");
+            assert!(
+                !digits_outside_placeholder.contains(|c: char| c.is_ascii_digit()),
+                "{kind:?} {os}/{arch} pins something: {}",
+                download.asset
+            );
+            // A bare file name, found wherever the archive puts it.
+            let binary = relative_path(download.binary).expect("safe binary name");
+            assert_eq!(binary.components().count(), 1);
+            assert_eq!(os == "windows", download.binary.ends_with(".exe"));
+            let zip = download.asset.ends_with(".zip");
+            let tar_gz = download.asset.ends_with(".tar.gz");
+            assert_eq!(zip, download.format == ArchiveFormat::Zip, "{kind:?}");
+            assert_eq!(tar_gz, download.format == ArchiveFormat::TarGz, "{kind:?}");
+        }
+    }
+}
+
+#[test]
+fn tags_that_are_not_versions_never_match() {
+    let download = download_for(AddonKind::Rustfs, "windows", "x86_64").unwrap();
+    assert!(download.matches("rustfs-windows-x86_64-v1.0.6.zip", "1.0.6"));
+    for tag in ["latest", "nightly", "", "v1.0.6", "1.0.6/../x"] {
+        let name = download.asset.replace("{version}", tag);
+        assert!(!download.matches(&name, tag), "{tag:?}");
+    }
+    let centrifugo = download_for(AddonKind::Centrifugo, "linux", "x86_64").unwrap();
+    // The file must belong to the release it is listed under.
+    assert!(!centrifugo.matches("centrifugo_6.10.3_linux_amd64.tar.gz", "6.10.4"));
+}
+
+#[test]
+fn redis_downloads_only_on_windows_and_arm_windows_uses_x64_builds() {
     for (os, arch) in PLATFORMS {
-        assert!(package_for(AddonKind::Mailpit, os, arch).download.is_some());
-        assert!(package_for(AddonKind::Meilisearch, os, arch)
-            .download
-            .is_some());
         let windows = os == "windows";
-        assert_eq!(
-            package_for(AddonKind::Redis, os, arch).download.is_some(),
-            windows
-        );
+        assert_eq!(download_for(AddonKind::Redis, os, arch).is_some(), windows);
         if !windows {
             assert!(system_install_hint(AddonKind::Redis, os).is_some());
         }
     }
-    // Windows on ARM runs the x64 build through emulation.
-    for kind in [AddonKind::Redis, AddonKind::Meilisearch] {
+    for kind in [
+        AddonKind::Redis,
+        AddonKind::Meilisearch,
+        AddonKind::Centrifugo,
+        AddonKind::Rustfs,
+    ] {
         assert_eq!(
-            package_for(kind, "windows", "aarch64"),
-            package_for(kind, "windows", "x86_64")
+            download_for(kind, "windows", "aarch64"),
+            download_for(kind, "windows", "x86_64")
         );
     }
 }
@@ -107,16 +266,17 @@ fn a_bare_executable_download_is_installed_as_the_binary() {
     fs::write(&download, b"fake server").unwrap();
     let staging = dir.path().join("staging");
 
-    unpack_into_staging(
+    let relative = unpack_into_staging(
         AddonKind::Meilisearch,
         &download,
         ArchiveFormat::Binary,
         &staging,
         "meilisearch.exe",
-        "1.56.1",
+        "1.57.0",
     )
     .unwrap();
 
+    assert_eq!(relative, Path::new("meilisearch.exe"));
     assert_eq!(
         fs::read(staging.join("meilisearch.exe")).unwrap(),
         b"fake server"
@@ -127,8 +287,41 @@ fn a_bare_executable_download_is_installed_as_the_binary() {
 #[test]
 fn unknown_platforms_have_nothing_to_download() {
     for kind in ALL_ADDONS {
-        assert!(package_for(kind, "freebsd", "x86_64").download.is_none());
-        assert!(package_for(kind, "windows", "x86").download.is_none());
+        assert!(download_for(kind, "freebsd", "x86_64").is_none());
+        assert!(download_for(kind, "windows", "x86").is_none());
+    }
+}
+
+/// An asset as `upstream::github_release_asset` returns it.
+fn release_asset(sha256: &str) -> crate::upstream::ReleaseAsset {
+    crate::upstream::ReleaseAsset {
+        version: "1.34.0".to_string(),
+        name: "mailpit-windows-amd64.zip".to_string(),
+        // Never reached: the checksum is checked first.
+        url: "https://example.invalid/mailpit-windows-amd64.zip".to_string(),
+        sha256: sha256.to_string(),
+    }
+}
+
+#[tokio::test]
+async fn nothing_installs_without_a_sha256() {
+    let download = download_for(AddonKind::Mailpit, "windows", "x86_64").unwrap();
+    for sha256 in ["", "abc", &"z".repeat(64), &"a".repeat(63)] {
+        let dir = tempfile::tempdir().unwrap();
+        let error = install::install(
+            AddonKind::Mailpit,
+            download,
+            &release_asset(sha256),
+            dir.path(),
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("SHA-256"), "{error}");
+        assert!(
+            !install::addons_runtime_dir(dir.path()).exists(),
+            "nothing may be written before the checksum is known"
+        );
     }
 }
 
@@ -159,25 +352,87 @@ fn relative_path_refuses_escapes() {
 fn unpack_writes_the_marker_last_and_finds_the_binary() {
     let dir = tempfile::tempdir().unwrap();
     let archive = dir.path().join("a.zip");
+    // Laid out like the Redis build: the folder name carries the version.
     write_zip(
         &archive,
-        &[("pkg/bin/server.exe", b"MZ"), ("pkg/README", b"hi")],
+        &[
+            ("Redis-9.0.1-Windows-x64-msys2/redis-server.exe", b"MZ"),
+            ("Redis-9.0.1-Windows-x64-msys2/redis-cli.exe", b"MZ"),
+            ("Redis-9.0.1-Windows-x64-msys2/README", b"hi"),
+        ],
     );
     let staging = dir.path().join("staging");
 
-    unpack_into_staging(
+    let relative = unpack_into_staging(
         AddonKind::Redis,
         &archive,
         ArchiveFormat::Zip,
         &staging,
-        "pkg/bin/server.exe",
-        "1.2.3",
+        "redis-server.exe",
+        "9.0.1",
     )
     .unwrap();
 
-    assert!(staging.join("pkg/bin/server.exe").is_file());
+    assert_eq!(
+        relative,
+        Path::new("Redis-9.0.1-Windows-x64-msys2").join("redis-server.exe")
+    );
     let marker = fs::read_to_string(staging.join(MARKER_FILE)).unwrap();
-    assert!(marker.starts_with("version=1.2.3\n"));
+    assert!(marker.starts_with("version=9.0.1\n"), "{marker}");
+    assert!(
+        marker.contains("\nbinary=Redis-9.0.1-Windows-x64-msys2/redis-server.exe\n"),
+        "{marker}"
+    );
+}
+
+#[test]
+fn unpack_refuses_a_binary_path_instead_of_a_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = dir.path().join("a.zip");
+    write_zip(&archive, &[("pkg/server.exe", b"MZ")]);
+    for bad in ["pkg/server.exe", "../server.exe", ""] {
+        let error = unpack_into_staging(
+            AddonKind::Redis,
+            &archive,
+            ArchiveFormat::Zip,
+            &dir.path().join("staging"),
+            bad,
+            "1",
+        )
+        .unwrap_err();
+        assert!(error.contains("binary name"), "{bad:?}: {error}");
+    }
+}
+
+#[test]
+fn binary_search_is_shallowest_first_and_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("b/deeper")).unwrap();
+    fs::create_dir_all(root.join("a")).unwrap();
+    fs::write(root.join("b/deeper/mailpit"), b"x").unwrap();
+    fs::write(root.join("a/mailpit"), b"x").unwrap();
+    // A folder with the binary's name is not the binary.
+    fs::create_dir_all(root.join("mailpit.exe")).unwrap();
+    assert_eq!(
+        find_binary(root, "mailpit"),
+        Some(Path::new("a").join("mailpit"))
+    );
+    assert_eq!(find_binary(root, "mailpit.exe"), None);
+
+    let deep = root.join("1/2/3/4");
+    fs::create_dir_all(&deep).unwrap();
+    fs::write(deep.join("rustfs"), b"x").unwrap();
+    assert_eq!(
+        find_binary(root, "rustfs"),
+        None,
+        "too deep to be the binary"
+    );
+    fs::write(root.join("1/2/3/rustfs"), b"x").unwrap();
+    assert_eq!(
+        find_binary(root, "rustfs"),
+        Some(Path::new("1").join("2").join("3").join("rustfs"))
+    );
 }
 
 #[test]
@@ -303,15 +558,14 @@ fn swap_in_keeps_the_old_install_when_the_new_one_is_missing() {
 fn an_install_folder_without_a_marker_does_not_count() {
     let dir = tempfile::tempdir().unwrap();
     let runtime_dir = dir.path();
-    let download = package_for(AddonKind::Mailpit, "windows", "x86_64")
-        .download
-        .unwrap();
+    let download = download_for(AddonKind::Mailpit, "windows", "x86_64").unwrap();
     let addon_dir = install::install_dir(runtime_dir, AddonKind::Mailpit);
     fs::create_dir_all(&addon_dir).unwrap();
     fs::write(addon_dir.join("mailpit.exe"), b"MZ").unwrap();
 
     assert!(install::installed_binary(runtime_dir, AddonKind::Mailpit, &download).is_none());
 
+    // A marker from before CHAMP recorded the binary: found by searching.
     fs::write(addon_dir.join(MARKER_FILE), "version=1.34.0\n").unwrap();
     assert_eq!(
         install::installed_binary(runtime_dir, AddonKind::Mailpit, &download),
@@ -321,6 +575,45 @@ fn an_install_folder_without_a_marker_does_not_count() {
         install::installed_version(runtime_dir, AddonKind::Mailpit).as_deref(),
         Some("1.34.0")
     );
+}
+
+#[test]
+fn the_recorded_binary_is_used_only_when_it_is_safe_and_present() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime_dir = dir.path();
+    let download = download_for(AddonKind::Redis, "windows", "x86_64").unwrap();
+    let addon_dir = install::install_dir(runtime_dir, AddonKind::Redis);
+    let nested = addon_dir.join("Redis-9.0.1-Windows-x64-msys2");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("redis-server.exe"), b"MZ").unwrap();
+
+    fs::write(
+        addon_dir.join(MARKER_FILE),
+        "version=9.0.1\nbinary=Redis-9.0.1-Windows-x64-msys2/redis-server.exe\n",
+    )
+    .unwrap();
+    assert_eq!(
+        install::installed_binary(runtime_dir, AddonKind::Redis, &download),
+        Some(nested.join("redis-server.exe"))
+    );
+
+    // An escaping or stale entry falls back to the bounded search.
+    for recorded in [
+        "../../evil/redis-server.exe",
+        "gone/redis-server.exe",
+        "x/README",
+    ] {
+        fs::write(
+            addon_dir.join(MARKER_FILE),
+            format!("version=9.0.1\nbinary={recorded}\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            install::installed_binary(runtime_dir, AddonKind::Redis, &download),
+            Some(nested.join("redis-server.exe")),
+            "{recorded}"
+        );
+    }
 }
 
 #[test]
@@ -766,28 +1059,50 @@ fn builtins_listen_only_on_loopback() {
     assert!(args.windows(2).any(|w| w == ["--env", "development"]));
 }
 
-/// Downloads the real archive for this platform: `cargo test -- --ignored`.
+/// Looks up (but does not download) the newest release file of every add-on
+/// for this platform, read-only GitHub metadata:
+/// `cargo test --lib -- --ignored live_newest_addon_releases --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks GitHub for release metadata"]
+async fn live_newest_addon_releases_resolve_for_this_platform() {
+    for kind in ALL_ADDONS {
+        let Some(download) = super::catalog::current_download(kind) else {
+            println!("{kind:?}: no portable build here (system install)");
+            continue;
+        };
+        let asset = install::resolve_latest(&download)
+            .await
+            .unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+        println!(
+            "{kind:?}: {} {} sha256={} {}",
+            asset.version, asset.name, asset.sha256, asset.url
+        );
+        assert!(download.matches(&asset.name, &asset.version));
+        assert!(install::is_sha256(&asset.sha256));
+        assert!(
+            asset.url.starts_with("https://github.com/"),
+            "{}",
+            asset.url
+        );
+    }
+}
+
+/// Downloads the newest real archive for this platform:
+/// `cargo test -- --ignored live_mailpit`.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "downloads Mailpit from GitHub"]
 async fn live_mailpit_install_verifies_and_unpacks() {
-    let package = super::catalog::current_package(AddonKind::Mailpit);
-    let download = package
-        .download
-        .expect("Mailpit is downloadable everywhere");
+    let download =
+        super::catalog::current_download(AddonKind::Mailpit).expect("Mailpit downloads everywhere");
+    let asset = install::resolve_latest(&download).await.expect("lookup");
     let dir = tempfile::tempdir().unwrap();
-    let binary = install::install(
-        AddonKind::Mailpit,
-        package.version,
-        download,
-        dir.path(),
-        |_| {},
-    )
-    .await
-    .expect("install");
+    let binary = install::install(AddonKind::Mailpit, download, &asset, dir.path(), |_| {})
+        .await
+        .expect("install");
     assert!(binary.is_file());
     assert_eq!(
         install::installed_version(dir.path(), AddonKind::Mailpit).as_deref(),
-        Some(package.version)
+        Some(asset.version.as_str())
     );
 }
 
@@ -873,13 +1188,17 @@ async fn mailpit_total(web_port: u16) -> u64 {
 }
 
 async fn install_for_test(kind: AddonKind, runtime_dir: &Path) -> Option<PathBuf> {
-    let package = super::catalog::current_package(kind);
-    match package.download {
-        Some(download) => Some(
-            install::install(kind, package.version, download, runtime_dir, |_| {})
+    match super::catalog::current_download(kind) {
+        Some(download) => {
+            let asset = install::resolve_latest(&download)
                 .await
-                .unwrap_or_else(|e| panic!("{kind:?} install failed: {e}")),
-        ),
+                .unwrap_or_else(|e| panic!("{kind:?} lookup failed: {e}"));
+            Some(
+                install::install(kind, download, &asset, runtime_dir, |_| {})
+                    .await
+                    .unwrap_or_else(|e| panic!("{kind:?} install failed: {e}")),
+            )
+        }
         None => install::system_binary(kind),
     }
 }
