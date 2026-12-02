@@ -12,8 +12,9 @@ a broad reliability and security pass across the stack.
 ### Added
 
 - **A new look for Adminer: CHAMP Royal** (designed by Thirawat
-  Sinlapasomsak). The side panel opens with a violet header that ends in a
-  wave, holding a white pill to pick the database and glassy SQL command,
+  Sinlapasomsak). The side panel opens with a violet header card with large
+  rounded bottom corners, floating on a soft violet shadow, holding a white
+  pill to pick the database and glassy SQL command,
   Import, Export, and Create table buttons; below it the table list shows a
   "Select" pill on hover and a gold bar on the open table. Corners are
   rounded throughout. A page's views and actions (Select data, Show

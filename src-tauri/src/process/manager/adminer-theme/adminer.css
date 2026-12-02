@@ -78,14 +78,17 @@ html {
   --c-font: "CHAMP Plex Sans Thai", "Leelawadee UI", "Segoe UI", system-ui, sans-serif;
   --c-display: "CHAMP Bai Jamjuree", var(--c-font);
   --c-mono: "CHAMP Plex Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
-  --c-r-sm: 10px;
-  --c-r: 14px;
-  --c-r-lg: 20px;
-  --c-pill: 999px;
+  --c-r-sm: 8px;
+  --c-r: 10px;
+  --c-r-lg: 14px;
+  /* Buttons, pickers and toggles: rounded, not pill-shaped. */
+  --c-r-btn: 10px;
   --c-menu-width: 276px;
   --c-bar-height: 58px;
-  /* Ends just under the SQL / Import / Export / Create table buttons. */
-  --c-hero-height: 304px;
+  /* The header card ends just under the SQL / Import / Export / Create table
+     buttons. */
+  --c-hero-height: 282px;
+  --c-hero-radius: 20px;
 
   /* Light */
   --c-app: #f5f2fb;
@@ -105,8 +108,8 @@ html {
   --c-shadow: 0 1px 2px rgba(28, 20, 48, 0.05), 0 8px 24px rgba(28, 20, 48, 0.07);
   --c-glow: 0 6px 18px rgba(109, 66, 199, 0.32);
 
-  /* The side panel looks the same in both modes: a violet header ending in
-     a wave, then deep night purple. */
+  /* The side panel looks the same in both modes: a violet header card with
+     rounded bottom corners, then deep night purple. */
   --c-panel: #1a1228;
   --c-panel-hero-1: #8a5cf0;
   --c-panel-hero-2: #5a2fb8;
@@ -214,7 +217,7 @@ pre.jush:not(.sqlarea) {
 
 code {
   padding: 2px 8px;
-  border-radius: var(--c-pill);
+  border-radius: var(--c-r-btn);
   background: var(--c-purple-soft);
   font-size: 0.92em;
 }
@@ -290,7 +293,7 @@ mark {
   min-height: 36px;
   padding: 6px 18px;
   border: 0;
-  border-radius: var(--c-pill);
+  border-radius: var(--c-r-btn);
   background: linear-gradient(135deg, var(--c-panel-hero-1), var(--c-panel-hero-2));
   color: #fff;
   font-weight: 600;
@@ -304,19 +307,44 @@ mark {
 
 /* ---------- Side panel ---------- */
 
-/* A violet header that ends in a wave, then night purple. The wave is the
-   night purple drawn over the header, so it needs no image file. */
+/* The header is a violet card with large rounded bottom corners, floating
+   on the night purple panel on a soft violet shadow. It is drawn behind the
+   panel's contents, so the brand, database picker and buttons sit on it. */
 #menu {
-  background-color: var(--c-panel);
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 276 48' preserveAspectRatio='none'%3E%3Cpath fill='%231a1228' d='M0 30C46 6 92 4 138 22s92 22 138 2v24H0z'/%3E%3C/svg%3E"),
-    radial-gradient(90% 70% at 100% 0%, rgba(255, 255, 255, 0.22), transparent 60%),
-    linear-gradient(160deg, var(--c-panel-hero-1), var(--c-panel-hero-2));
-  background-position: 0 calc(var(--c-hero-height) - 48px), 0 0, 0 0;
-  background-repeat: no-repeat;
-  background-size: 100% 48px, 100% var(--c-hero-height), 100% var(--c-hero-height);
+  position: relative;
+  background: var(--c-panel);
   color: var(--c-panel-text);
   font-size: 13px;
+}
+
+#menu::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 0;
+  height: var(--c-hero-height);
+  border-radius: 0 0 var(--c-hero-radius) var(--c-hero-radius);
+  background:
+    radial-gradient(90% 70% at 100% 0%, rgba(255, 255, 255, 0.24), transparent 60%),
+    linear-gradient(160deg, var(--c-panel-hero-1), var(--c-panel-hero-2));
+  box-shadow:
+    0 18px 36px -10px rgba(122, 76, 230, 0.55),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.18);
+  pointer-events: none;
+}
+
+/* Signed out (login page): no database picker or buttons, so the header
+   card only holds the brand. */
+#menu:not(:has(#dbs)) {
+  --c-hero-height: 96px;
+}
+
+/* Everything in the panel sits above the header card. */
+#menu > * {
+  position: relative;
+  z-index: 1;
 }
 
 #menu a,
@@ -401,7 +429,7 @@ mark {
   min-height: 44px;
   padding: 0 16px 0 42px;
   border: 0;
-  border-radius: var(--c-pill);
+  border-radius: var(--c-r-btn);
   background-color: #fff;
   color: #1c1430;
   font: 600 13.5px var(--c-font);
@@ -424,7 +452,7 @@ mark {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
-  padding: 8px 18px 54px;
+  padding: 8px 18px 40px;
 }
 
 #menu p.links a {
@@ -566,7 +594,7 @@ mark {
 #tables a.select {
   flex: none;
   padding: 3px 10px;
-  border-radius: var(--c-pill);
+  border-radius: var(--c-r-btn);
   background: var(--c-panel-fill);
   color: var(--c-panel-text);
   font-size: 10.5px;
@@ -633,7 +661,7 @@ mark {
 #lang select {
   flex: 1;
   border: 1px solid var(--c-panel-line);
-  border-radius: var(--c-pill);
+  border-radius: var(--c-r-btn);
   background-color: var(--c-panel-fill);
   color: var(--c-panel-text);
 }
@@ -648,7 +676,7 @@ mark {
 }
 
 #menu ::-webkit-scrollbar-thumb {
-  border-radius: var(--c-pill);
+  border-radius: var(--c-r-btn);
   background: var(--c-panel-fill);
 }
 
@@ -680,7 +708,7 @@ mark {
   min-height: 42px;
   padding: 8px 20px 8px 16px;
   border: 1px solid var(--c-border);
-  border-radius: var(--c-pill);
+  border-radius: var(--c-r-btn);
   background: var(--c-card);
   color: var(--c-text);
   font-size: 14px;
@@ -957,7 +985,7 @@ textarea {
 }
 
 input[type="search"] {
-  border-radius: var(--c-pill);
+  border-radius: var(--c-r-btn);
 }
 
 select {
@@ -1017,7 +1045,7 @@ button:not(.link):not(.icon) {
   min-height: 40px;
   padding: 7px 20px;
   border: 1px solid var(--c-border-strong);
-  border-radius: var(--c-pill);
+  border-radius: var(--c-r-btn);
   background: var(--c-card);
   color: var(--c-text);
   font: 600 14px var(--c-font);
@@ -1122,7 +1150,7 @@ fieldset:has(> div.hidden) legend a.toggle {
   display: inline-block;
   padding: 6px 14px;
   border: 1px dashed var(--c-border-strong);
-  border-radius: var(--c-pill);
+  border-radius: var(--c-r-btn);
   color: var(--c-purple);
 }
 
@@ -1361,7 +1389,7 @@ pre.jush,
 
   #menu {
     /* Adminer puts the language picker on top here, so the header is taller. */
-    --c-hero-height: 356px;
+    --c-hero-height: 347px;
     overflow: hidden;
     border: 0;
     border-radius: var(--c-r-lg);
