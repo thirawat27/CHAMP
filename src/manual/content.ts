@@ -278,8 +278,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: "p",
         text: l(
-          "สลับฐานข้อมูล (MySQL | PostgreSQL) และตัวจัดการเว็บ (phpMyAdmin | Adminer) ได้จากการ์ดฐานข้อมูลบนหน้าหลักหรือใน Settings phpMyAdmin ใช้ได้กับ MySQL เท่านั้น ถ้าเลือก PostgreSQL จะมีแค่ Adminer ให้เลือก ถ้าตัวที่เลือกยังไม่ได้ติดตั้ง CHAMP จะดาวน์โหลดให้ เมื่อเปิด Adminer จากเครื่องนี้ ระบบจะกรอก server, user และรหัสผ่านว่างแล้วล็อกอินให้อัตโนมัติ (ไม่ทำงานผ่าน HTTPS Preview)",
-          "Switch the database (MySQL | PostgreSQL) and the web manager (phpMyAdmin | Adminer) from the database card on the dashboard or in Settings. phpMyAdmin works with MySQL only, so PostgreSQL offers Adminer alone. CHAMP downloads the selected one if it is missing. Opened from this computer, Adminer fills in the server, user, and empty password and signs in automatically (not through HTTPS Preview)."
+          "สลับฐานข้อมูล (MySQL | PostgreSQL) และตัวจัดการเว็บ (phpMyAdmin | Adminer) ได้จากการ์ดฐานข้อมูลบนหน้าหลักหรือใน Settings phpMyAdmin ใช้ได้กับ MySQL เท่านั้น ถ้าเลือก PostgreSQL จะมีแค่ Adminer ให้เลือก ถ้าตัวที่เลือกยังไม่ได้ติดตั้ง CHAMP จะดาวน์โหลดให้ เมื่อเปิดจากเครื่องนี้ ทั้ง phpMyAdmin และ Adminer จะล็อกอินเป็น root ให้อัตโนมัติโดยไม่ต้องกรอกบัญชีหรือรหัสผ่าน (ไม่ทำงานผ่าน HTTPS Preview)",
+          "Switch the database (MySQL | PostgreSQL) and the web manager (phpMyAdmin | Adminer) from the database card on the dashboard or in Settings. phpMyAdmin works with MySQL only, so PostgreSQL offers Adminer alone. CHAMP downloads the selected one if it is missing. Opened from this computer, phpMyAdmin and Adminer both sign in as root automatically, with no user or password to type (not through HTTPS Preview)."
         ),
       },
       {

@@ -476,7 +476,7 @@ const th: Translations = {
   databaseEngine: "ฐานข้อมูล",
   databaseManager: "ตัวจัดการฐานข้อมูล",
   databaseManagerNote:
-    "Adminer ใช้ได้ทั้ง MySQL และ PostgreSQL ส่วน phpMyAdmin ใช้ได้กับ MySQL เท่านั้น Adminer จะล็อกอินฐานข้อมูลในเครื่องให้อัตโนมัติ",
+    "Adminer ใช้ได้ทั้ง MySQL และ PostgreSQL ส่วน phpMyAdmin ใช้ได้กับ MySQL เท่านั้น ทั้งสองตัวจะล็อกอินฐานข้อมูลในเครื่องให้อัตโนมัติ",
   switchingDatabase: "กำลังเปลี่ยนไปใช้ {name}",
   databaseSwitched: "ใช้ {name} เป็นฐานข้อมูลแล้ว",
   failedToSwitchDatabase: "เปลี่ยนไปใช้ {name} ไม่สำเร็จ",
@@ -915,7 +915,7 @@ const en: Translations = {
   databaseEngine: "Database",
   databaseManager: "Database manager",
   databaseManagerNote:
-    "Adminer works with MySQL and PostgreSQL; phpMyAdmin works with MySQL only. Adminer signs in to the local database automatically.",
+    "Adminer works with MySQL and PostgreSQL; phpMyAdmin works with MySQL only. Both sign in to the local database automatically.",
   switchingDatabase: "Switching to {name}",
   databaseSwitched: "{name} is now the database",
   failedToSwitchDatabase: "Failed to switch to {name}",
