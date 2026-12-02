@@ -11,12 +11,14 @@ a broad reliability and security pass across the stack.
 
 ### Added
 
-- **A new look for Adminer: royal purple and gold.** A royal purple side
-  panel stays in place while the page scrolls, with icons for SQL command,
-  Import, Export, and Create table, and a gold bar on the open table. A
-  table's views (Select data, Show structure, Alter table, New item) form
-  one switch. The main action is purple, Delete/Drop/Truncate are red, data
-  tables have a sticky header and monospace values, NULL is greyed out,
+- **A new look for Adminer: royal purple and gold.** A violet-to-royal
+  purple gradient side panel stays in place while the page scrolls, with
+  icons for SQL command, Import, Export, and Create table, and a gold bar on
+  the open table. A page's views and actions (Select data, Show structure,
+  Alter table, New item, Database schema, Privileges ...) are large buttons,
+  each with its own icon. The main action is purple, Delete/Drop/Truncate
+  are red, data tables are compact like a spreadsheet so more rows fit, with
+  a sticky header and monospace values, NULL is greyed out,
   collapsed sections (Select, Search, Sort) show as "+" toggles, a green dot
   shows who is signed in, and the login page is a centered card. Light and
   dark mode follow the system, and CHAMP's own fonts (IBM Plex Sans Thai,
