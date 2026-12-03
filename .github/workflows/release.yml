@@ -138,6 +138,25 @@ jobs:
             echo "CHAMP_NOTES_EOF"
           } >> "$GITHUB_OUTPUT"
 
+      # The AppImage bundler downloads AppRun into ~/.cache/tauri and packs
+      # whatever it received: in v2.2.0 that was an expired-link error page,
+      # so the AppImage could not start. Fetch it here with a status check
+      # and retries, and keep it only when it is a real program.
+      - name: Fetch the AppImage launcher
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/.cache/tauri
+          apprun=~/.cache/tauri/AppRun-x86_64
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+            -o "$apprun.part" \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          if [ "$(head -c 4 "$apprun.part" | od -An -tx1 | tr -d ' \n')" != "7f454c46" ]; then
+            echo "::error::The AppRun download is not a program"
+            exit 1
+          fi
+          chmod +x "$apprun.part"
+          mv "$apprun.part" "$apprun"
+
       - name: Build, sign, and publish
         uses: tauri-apps/tauri-action@fce9c6108b31ea247710505d3aaaa893ee6768d4 # v0
         env:
@@ -155,6 +174,17 @@ jobs:
           releaseBody: ${{ steps.notes.outputs.body }}
           includeUpdaterJson: true
           args: ${{ matrix.args }}
+
+      # Catches a broken launcher that got past the step above. The release
+      # already has the file by now, but the run turns red instead of
+      # shipping it silently.
+      - name: Check the AppImage starts
+        if: runner.os == 'Linux'
+        run: |
+          shopt -s nullglob
+          files=(src-tauri/target/release/bundle/appimage/*.AppImage)
+          [ ${#files[@]} -gt 0 ] || { echo "::error::No AppImage was built"; exit 1; }
+          for f in "${files[@]}"; do bash .github/scripts/check-appimage.sh "$f"; done
 
   # Runs once every platform has uploaded: removes the unused *.sig files and
   # puts a "which file do I download?" table above the release notes.
