@@ -175,6 +175,41 @@ jobs:
           includeUpdaterJson: true
           args: ${{ matrix.args }}
 
+      # The portable zip: the same signed-build executable with a
+      # `champ-portable` marker beside it, so every file CHAMP writes goes to
+      # the `data` folder next to it (runtime/locator.rs). It is not an updater
+      # target: a portable copy opens this release page for its next update.
+      # Windows 10/11 already ship the WebView2 runtime it needs.
+      - name: Package the Windows portable zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = $env:RELEASE_TAG.TrimStart('v')
+          $exe = 'src-tauri/target/release/champ.exe'
+          if (-not (Test-Path $exe)) { Write-Error "No release executable at $exe"; exit 1 }
+          $stage = Join-Path $env:RUNNER_TEMP "CHAMP_portable"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item $exe (Join-Path $stage 'CHAMP.exe')
+          Copy-Item 'src-tauri/runtime-config.json' $stage
+          New-Item -ItemType File -Force (Join-Path $stage 'champ-portable') | Out-Null
+          @(
+            "CHAMP $version - portable (Windows x64)",
+            '',
+            'Unzip anywhere you can write to (a USB drive works) and run CHAMP.exe.',
+            'Everything CHAMP downloads and saves goes to the "data" folder next to it;',
+            'nothing is written to your user profile.',
+            '',
+            'The empty "champ-portable" file turns portable mode on. Keep it next to CHAMP.exe.',
+            '',
+            'Updating: when CHAMP shows an update, it opens the release page. Download the',
+            'new portable zip and replace CHAMP.exe here. Keep the "data" folder.'
+          ) | Set-Content -Encoding utf8 (Join-Path $stage 'README-portable.txt')
+          $zip = Join-Path $env:RUNNER_TEMP "CHAMP_${version}_x64_portable.zip"
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
+          gh release upload $env:RELEASE_TAG $zip --clobber --repo $env:GITHUB_REPOSITORY
+
       # Catches a broken launcher that got past the step above. The release
       # already has the file by now, but the run turns red instead of
       # shipping it silently.

@@ -13,7 +13,8 @@ interface UpdatesSectionProps {
 /** Current version, manual update check, and the daily auto-check toggle. */
 export function UpdatesSection({ autoCheck, onAutoCheckChange }: UpdatesSectionProps) {
   const { t, language } = useTranslation();
-  const { phase, update, progress, error, checkedAt, checkNow, install } = useUpdateStore();
+  const { phase, update, progress, error, checkedAt, checkNow, install, portablePackage } =
+    useUpdateStore();
   const checking = phase === "checking";
   const installing = phase === "installing";
 
@@ -51,6 +52,8 @@ export function UpdatesSection({ autoCheck, onAutoCheckChange }: UpdatesSectionP
                 <LoaderCircle size={14} className="spin-icon" />
                 {progress !== null ? `${progress}%` : t.working}
               </>
+            ) : portablePackage ? (
+              t.updateDownloadPortable
             ) : (
               t.updateInstall
             )}

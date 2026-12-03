@@ -7,7 +7,7 @@ use super::php_config::{
     apply_php_database_env, php_env_pairs_block, php_mail_lines, rotate_php_error_log,
 };
 use super::platform::{find_process_ids_by_executable, lsof_lists_executable, mysql_socket_path};
-use super::ports::{find_available_port_excluding, first_fallback_port};
+use super::ports::{find_available_port_excluding, first_fallback_port, tcp_port_accepts};
 use super::{
     port_dependents, stack_start_services, wait_until_ready, ProcessManager, ServiceProcess,
 };
@@ -62,6 +62,29 @@ fn test_find_process_ids_by_executable_ignores_same_name_other_path() {
         "expected no PIDs for a same-named binary at an unused path, got {:?}",
         pids
     );
+}
+
+/// The finder must see a real process by its image path, and fast: the
+/// PowerShell/WMI lookup it replaced took about 650 ms a call on Windows.
+#[cfg(windows)]
+#[test]
+fn test_find_process_ids_by_executable_finds_this_process_quickly() {
+    let me = std::env::current_exe().expect("current exe");
+    let started = Instant::now();
+    let pids = find_process_ids_by_executable(&me).expect("finder should succeed");
+    let elapsed = started.elapsed();
+    assert!(
+        pids.contains(&std::process::id()),
+        "expected {} in {:?}",
+        std::process::id(),
+        pids
+    );
+    assert!(
+        elapsed < Duration::from_millis(400),
+        "lookup took {elapsed:?}"
+    );
+    assert!(super::platform::process_exists_uncached(std::process::id()));
+    assert!(!super::platform::process_exists_uncached(u32::MAX - 1));
 }
 
 #[test]
@@ -504,6 +527,11 @@ fn test_generate_caddyfile_includes_htaccess_compatibility_rules() {
     assert!(content.contains("rewrite * {file_match.relative}"));
     assert!(content.contains("@htaccessError404_0_IT_NVC"));
     assert!(content.contains("rewrite * /IT-NVC/404.php"));
+    // The access log is never read by CHAMP; it must not grow without bound.
+    assert!(content.contains("roll_size 10MiB"));
+    assert!(content.contains("roll_keep 2"));
+    // Caddy must not write autosave.json into the user's profile.
+    assert!(content.contains("persist_config off"));
 }
 
 /// Everything `generate_caddyfile` needs under one temp folder.
@@ -842,6 +870,9 @@ fn mysql_args_ignore_global_config_and_lock_down_file_access() {
     assert_eq!(args[0], "--no-defaults", "mysqld requires it to be first");
     assert!(args.contains(&"--bind-address=127.0.0.1".to_string()));
     assert!(args.contains(&"--mysqlx=OFF".to_string()));
+    // Binary logs are for replication, which CHAMP never sets up; they cost
+    // about 30% on every commit and grew one file per start.
+    assert!(args.contains(&"--disable-log-bin".to_string()));
     let secure_dir = temp.path().join("mysql").join("secure-files");
     assert!(args.contains(&format!("--secure-file-priv={}", secure_dir.display())));
     assert!(!args.contains(&"--init-file".to_string()));
@@ -856,6 +887,7 @@ fn mariadb_does_not_get_the_mysql_only_x_plugin_option() {
     let args = arg_strings(&mysql_server_args(&paths, 3306, None));
 
     assert!(!args.contains(&"--mysqlx=OFF".to_string()));
+    assert!(!args.contains(&"--disable-log-bin".to_string()));
 }
 
 #[test]
@@ -1203,5 +1235,29 @@ fn php_env_block_escapes_values_for_php_strings() {
             r"$_SERVER['CHAMP_X'] = 'a\'b\\c';",
             "\n"
         )
+    );
+}
+
+/// Windows does not refuse a connection to a closed localhost port at once:
+/// it retries for about 2 s, so a probe used to sit out its whole 300 ms
+/// timeout. Readiness and "is CHAMP's database already there?" checks run
+/// this on closed ports on every start.
+#[test]
+fn test_tcp_port_accepts_answers_quickly_for_closed_and_open_ports() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let open_port = listener.local_addr().unwrap().port();
+    let closed_port = {
+        let probe = TcpListener::bind("127.0.0.1:0").expect("bind");
+        probe.local_addr().unwrap().port()
+    };
+
+    assert!(tcp_port_accepts(open_port));
+
+    let started = Instant::now();
+    assert!(!tcp_port_accepts(closed_port));
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(150),
+        "closed-port probe took {elapsed:?}"
     );
 }

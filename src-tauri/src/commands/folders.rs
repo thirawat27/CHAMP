@@ -11,6 +11,8 @@ use std::path::{Component, Path, PathBuf};
 pub struct AppPathsDto {
     pub base_dir: String,
     pub portable: bool,
+    /// Started from the portable zip (a marker beside the executable).
+    pub portable_package: bool,
     pub runtime_dir: String,
     pub config_dir: String,
     pub mysql_data_dir: String,
@@ -157,6 +159,7 @@ pub async fn get_app_paths() -> Result<AppPathsDto, String> {
     Ok(AppPathsDto {
         base_dir: paths.base_dir.to_string_lossy().to_string(),
         portable: paths.portable,
+        portable_package: crate::runtime::locator::runs_from_portable_package(),
         runtime_dir: paths.runtime_dir.to_string_lossy().to_string(),
         config_dir: paths.config_dir.to_string_lossy().to_string(),
         mysql_data_dir: paths.mysql_data_dir.to_string_lossy().to_string(),

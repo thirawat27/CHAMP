@@ -109,8 +109,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: "p",
         text: l(
-          "แถบ เส้นทาง request ด้านบนแสดงทางที่ request เดินจากเบราว์เซอร์ → Caddy → PHP-FPM → ฐานข้อมูล เส้นเชื่อมจะเรืองแสงเมื่อทั้งสองฝั่งทำงาน ถ้าจุดไหนเป็นสีแดง แปลว่า request จะหยุดตรงนั้น",
-          "The request path at the top shows how a request travels: browser → Caddy → PHP-FPM → database. A link glows when both ends are running; a red node is where requests stop."
+          "แถบ เส้นทาง request ด้านบนแสดงทางที่ request เดินจากเบราว์เซอร์ → Caddy → PHP-FPM → ฐานข้อมูล เส้นเชื่อมจะเรืองแสงเมื่อทั้งสองฝั่งทำงาน ถ้าจุดไหนเป็นสีแดง แปลว่า request จะหยุดตรงนั้น คลิกจุดของบริการเพื่อเลื่อนไปที่การ์ดของบริการนั้น (มีปุ่มวิเคราะห์และเริ่มใหม่)",
+          "The request path at the top shows how a request travels: browser → Caddy → PHP-FPM → database. A link glows when both ends are running; a red node is where requests stop. Click a service node to jump to its card (with Diagnose and Start)."
         ),
       },
       {
@@ -159,8 +159,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         kind: "list",
         items: [
           l(
-            "ปุ่ม เริ่ม / รีสตาร์ท / หยุด ที่แถบบนควบคุมทั้ง stack (Caddy + PHP-FPM + ฐานข้อมูลที่เลือก)",
-            "Start / Restart / Stop in the title bar control the whole stack (Caddy + PHP-FPM + the selected database)."
+            "ปุ่ม เริ่ม / รีสตาร์ท / หยุด ที่แถบบนควบคุมทั้ง stack (Caddy + PHP-FPM + ฐานข้อมูลที่เลือก) รีสตาร์ทจะเริ่ม Caddy และ PHP ใหม่ (ไม่ถึงครึ่งวินาที) ส่วนฐานข้อมูลที่ทำงานอยู่จะทำงานต่อ ถ้าต้องการรีสตาร์ทฐานข้อมูลด้วย กดปุ่มรีสตาร์ทบนการ์ดของฐานข้อมูล",
+            "Start / Restart / Stop in the title bar control the whole stack (Caddy + PHP-FPM + the selected database). Restart starts Caddy and PHP again (under half a second) and leaves a running database up; to restart the database too, use the restart button on its card."
           ),
           l("ปุ่มบนการ์ดควบคุมทีละบริการ", "Buttons on a card control that service only."),
           l(
@@ -920,7 +920,10 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         kind: "keys",
         items: [
           { keys: `Ctrl ${SHORTCUTS.start.key}`, text: l("เริ่ม stack", "Start the stack") },
-          { keys: `Ctrl ${SHORTCUTS.restart.key}`, text: l("รีสตาร์ท stack", "Restart the stack") },
+          {
+            keys: `Ctrl ${SHORTCUTS.restart.key}`,
+            text: l("รีสตาร์ทเว็บเซิร์ฟเวอร์และ PHP", "Restart the web server and PHP"),
+          },
           { keys: `Ctrl ${SHORTCUTS.stop.key}`, text: l("หยุด stack", "Stop the stack") },
           { keys: `Ctrl ${SHORTCUTS.website.key}`, text: l("เปิดเว็บไซต์", "Open the website") },
           {
@@ -1000,8 +1003,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         kind: "list",
         items: [
           l(
-            "โหมดพกพา: วางไฟล์ชื่อ `champ-portable` ไว้ข้างตัวโปรแกรม ข้อมูลจะอยู่ในโฟลเดอร์ data ข้างกัน",
-            "Portable mode: put a file named `champ-portable` next to the app; data then lives in a data folder beside it."
+            "โหมดพกพา: บน Windows ดาวน์โหลดไฟล์ `CHAMP_<เวอร์ชัน>_x64_portable.zip` จากหน้า Release แตกไฟล์ไว้ที่ไหนก็ได้ (เช่น แฟลชไดรฟ์) แล้วเปิด CHAMP.exe ข้อมูลทั้งหมดจะอยู่ในโฟลเดอร์ data ข้างกัน (หรือวางไฟล์ชื่อ `champ-portable` ไว้ข้างตัวโปรแกรมเอง) รุ่นพกพาไม่ติดตั้งอัปเดตเอง เมื่อมีรุ่นใหม่ CHAMP จะเปิดหน้า Release ให้ดาวน์โหลด zip ใหม่แล้วแทนที่ CHAMP.exe โดยเก็บโฟลเดอร์ data ไว้",
+            "Portable mode: on Windows, download `CHAMP_<version>_x64_portable.zip` from the release page, unzip it anywhere (a USB drive works), and run CHAMP.exe; all data lives in the data folder beside it (or put a file named `champ-portable` next to the app yourself). A portable copy does not install updates: when a new version is out, CHAMP opens the release page so you can download the new zip and replace CHAMP.exe, keeping the data folder."
           ),
           l(
             "หรือกำหนดเองด้วยตัวแปร `CHAMP_DATA_DIR`",

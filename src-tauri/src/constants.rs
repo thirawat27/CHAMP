@@ -35,6 +35,13 @@ pub const DEFAULT_PORT_RELEASE_TIMEOUT_SECS: u64 = 4;
 /// Short timeout for initial port availability check (milliseconds)
 pub const PORT_CHECK_TIMEOUT_MS: u64 = 300;
 
+/// How long a connect to a CHAMP service on 127.0.0.1 may take (milliseconds).
+/// A listening loopback port answers in well under 1 ms; a closed one is not
+/// refused at once on Windows (about 2 s of SYN retries), so every probe of a
+/// port that is not listening yet costs this whole timeout. It runs in every
+/// readiness wait and before every database start.
+pub const LOOPBACK_PROBE_TIMEOUT_MS: u64 = 50;
+
 /// Timeout after stopping conflicting processes (seconds)
 pub const PROCESS_STOP_WAIT_TIMEOUT_SECS: u64 = 5;
 
@@ -75,8 +82,9 @@ pub const SERVICE_READY_TIMEOUT_SECS: u64 = 10;
 /// Crash recovery can take a while; the service stays up if this elapses.
 pub const DATABASE_READY_TIMEOUT_SECS: u64 = 30;
 
-/// Delay between readiness probes (milliseconds)
-pub const READY_POLL_INTERVAL_MS: u64 = 100;
+/// Delay between readiness probes (milliseconds). A failed probe also takes
+/// `LOOPBACK_PROBE_TIMEOUT_MS`, so a service is noticed within about 100 ms.
+pub const READY_POLL_INTERVAL_MS: u64 = 50;
 
 /// `php-errors.log` is rotated on start once it grows past this size (bytes)
 pub const PHP_ERROR_LOG_MAX_BYTES: u64 = 50 * 1024 * 1024;

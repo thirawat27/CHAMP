@@ -54,6 +54,8 @@ export interface Translations {
   manualContents: string;
   stack: string;
   requestPath: string;
+  /** {service} is the service name. */
+  showServiceCard: string;
   browser: string;
   shortcuts: string;
   databaseEngine: string;
@@ -71,6 +73,8 @@ export interface Translations {
   updateRestartNote: string;
   updateInstalling: string;
   updateInstall: string;
+  updatePortableNote: string;
+  updateDownloadPortable: string;
   updateLater: string;
   updatesTitle: string;
   updateCheck: string;
@@ -522,6 +526,7 @@ const th: Translations = {
   manualContents: "สารบัญ",
   stack: "stack",
   requestPath: "เส้นทาง request",
+  showServiceCard: "ไปที่การ์ด {service}",
   browser: "เบราว์เซอร์",
   shortcuts: "ทางลัด",
   databaseEngine: "ฐานข้อมูล",
@@ -540,6 +545,9 @@ const th: Translations = {
   updateRestartNote: "บริการทั้งหมดจะหยุดระหว่างที่ CHAMP รีสตาร์ท",
   updateInstalling: "กำลังดาวน์โหลดและติดตั้ง CHAMP จะรีสตาร์ทเอง",
   updateInstall: "ติดตั้งและรีสตาร์ท",
+  updatePortableNote:
+    "รุ่นพกพา: ดาวน์โหลดไฟล์ zip รุ่นพกพาใหม่ แล้วแทนที่ CHAMP.exe ในโฟลเดอร์เดิม โฟลเดอร์ data ยังอยู่ครบ",
+  updateDownloadPortable: "ดาวน์โหลดรุ่นพกพา",
   updateLater: "ไว้ทีหลัง",
   updatesTitle: "อัปเดต",
   updateCheck: "ตรวจหาอัปเดต",
@@ -640,7 +648,7 @@ const th: Translations = {
   openConfigFolder: "เปิดโฟลเดอร์ config",
   startAllServices: "เริ่มบริการทั้งหมด",
   stopAllServices: "หยุดบริการทั้งหมด",
-  restartAllServices: "รีสตาร์ทบริการทั้งหมด",
+  restartAllServices: "รีสตาร์ทเว็บเซิร์ฟเวอร์และ PHP (ฐานข้อมูลทำงานต่อ)",
   serviceStarted: "เริ่มบริการแล้ว",
   serviceStopped: "หยุดบริการแล้ว",
   serviceRestarted: "รีสตาร์ทบริการแล้ว",
@@ -676,7 +684,7 @@ const th: Translations = {
   stackStartedTitle: "เริ่มสแต็กแล้ว",
   stackStartedMessage: "คำสั่งเริ่มสแต็กทำงานเสร็จแล้ว กำลังรีเฟรชสถานะ",
   stackRestartingTitle: "กำลังรีสตาร์ทสแต็ก",
-  stackRestartingMessage: "บริการกำลังหยุดและเริ่มใหม่ แดชบอร์ดจะอัปเดตอัตโนมัติ",
+  stackRestartingMessage: "Caddy และ PHP กำลังเริ่มใหม่ ฐานข้อมูลทำงานต่อ แดชบอร์ดจะอัปเดตอัตโนมัติ",
   stackRestartedTitle: "รีสตาร์ทสแต็กแล้ว",
   stackRestartedMessage: "คำสั่งรีสตาร์ททำงานเสร็จแล้ว กำลังรีเฟรชสถานะ",
   stackStoppingTitle: "กำลังหยุดสแต็ก",
@@ -719,7 +727,7 @@ const th: Translations = {
   // Keyboard Shortcuts
   shortcutsTitle: "คีย์ลัดแป้นพิมพ์",
   shortcutStart: "เริ่มบริการทั้งหมด",
-  shortcutRestart: "รีสตาร์ทบริการทั้งหมด",
+  shortcutRestart: "รีสตาร์ทเว็บเซิร์ฟเวอร์และ PHP",
   shortcutStop: "หยุดบริการทั้งหมด",
   shortcutWebsite: "เปิดเว็บไซต์ (localhost)",
   shortcutDatabase: "เปิดเครื่องมือฐานข้อมูล",
@@ -1014,6 +1022,7 @@ const en: Translations = {
   manualContents: "Contents",
   stack: "stack",
   requestPath: "Request path",
+  showServiceCard: "Go to the {service} card",
   browser: "Browser",
   shortcuts: "Shortcuts",
   databaseEngine: "Database",
@@ -1032,6 +1041,9 @@ const en: Translations = {
   updateRestartNote: "All services stop while CHAMP restarts.",
   updateInstalling: "Downloading and installing. CHAMP restarts when it is done.",
   updateInstall: "Install and restart",
+  updatePortableNote:
+    "Portable copy: download the new portable zip and replace CHAMP.exe in this folder. The data folder stays as it is.",
+  updateDownloadPortable: "Download portable",
   updateLater: "Later",
   updatesTitle: "Updates",
   updateCheck: "Check for updates",
@@ -1136,7 +1148,7 @@ const en: Translations = {
   openConfigFolder: "Open config folder",
   startAllServices: "Start All Services",
   stopAllServices: "Stop All Services",
-  restartAllServices: "Restart All Services",
+  restartAllServices: "Restart the web server and PHP (the database keeps running)",
   serviceStarted: "Service started",
   serviceStopped: "Service stopped",
   serviceRestarted: "Service restarted",
@@ -1174,7 +1186,7 @@ const en: Translations = {
   stackStartedMessage: "All stack commands finished. Statuses are refreshing now.",
   stackRestartingTitle: "Restarting stack",
   stackRestartingMessage:
-    "Services are stopping and starting again. The dashboard will update automatically.",
+    "Caddy and PHP are starting again; the database keeps running. The dashboard will update automatically.",
   stackRestartedTitle: "Stack restarted",
   stackRestartedMessage: "Restart command finished. Statuses are refreshing now.",
   stackStoppingTitle: "Stopping stack",
@@ -1218,7 +1230,7 @@ const en: Translations = {
   // Keyboard Shortcuts
   shortcutsTitle: "Keyboard Shortcuts",
   shortcutStart: "Start all services",
-  shortcutRestart: "Restart all services",
+  shortcutRestart: "Restart the web server and PHP",
   shortcutStop: "Stop all services",
   shortcutWebsite: "Open website (localhost)",
   shortcutDatabase: "Open database tool",

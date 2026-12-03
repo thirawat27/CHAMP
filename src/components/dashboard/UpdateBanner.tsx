@@ -9,6 +9,7 @@ export function UpdateBanner() {
   const progress = useUpdateStore((state) => state.progress);
   const install = useUpdateStore((state) => state.install);
   const dismiss = useUpdateStore((state) => state.dismiss);
+  const portablePackage = useUpdateStore((state) => state.portablePackage);
   const installing = phase === "installing";
 
   if ((phase !== "available" && !installing) || !update) return null;
@@ -18,7 +19,13 @@ export function UpdateBanner() {
       <ArrowUpCircle size={17} />
       <p>
         <strong>{t.updateAvailableTitle.replace("{version}", update.version)}</strong>
-        <span>{installing ? t.updateInstalling : t.updateRestartNote}</span>
+        <span>
+          {installing
+            ? t.updateInstalling
+            : portablePackage
+              ? t.updatePortableNote
+              : t.updateRestartNote}
+        </span>
       </p>
       {installing ? (
         <span className="update-progress">
@@ -28,7 +35,7 @@ export function UpdateBanner() {
       ) : (
         <>
           <button type="button" className="btn-primary compact" onClick={install}>
-            {t.updateInstall}
+            {portablePackage ? t.updateDownloadPortable : t.updateInstall}
           </button>
           <button
             type="button"

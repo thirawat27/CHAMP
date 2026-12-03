@@ -77,7 +77,13 @@ fn append_dotfile_gate(content: &mut String) {
 fn append_site_footer(content: &mut String, log_file: &str) {
     content.push_str("    # Logging\n");
     content.push_str("    log {\n");
-    content.push_str(&format!("        output file \"{}\"\n", log_file));
+    // Nothing in CHAMP reads the access log, and each request adds about 1.5 KB
+    // of JSON (77 MB in five weeks on a real install). Caddy's default roll
+    // keeps up to 10 x 100 MB; a small cap is plenty for a dev server.
+    content.push_str(&format!("        output file \"{}\" {{\n", log_file));
+    content.push_str("            roll_size 10MiB\n");
+    content.push_str("            roll_keep 2\n");
+    content.push_str("        }\n");
     content.push_str("        format json\n");
     content.push_str("    }\n\n");
     content.push_str("    # Encode responses\n");
@@ -531,6 +537,9 @@ pub(super) fn generate_caddyfile(
     let mut content = String::new();
     content.push_str("{\n");
     content.push_str("    admin off\n");
+    // CHAMP regenerates the Caddyfile on every start; an autosave copy would
+    // only land in the user's profile, outside the CHAMP (or portable) folder.
+    content.push_str("    persist_config off\n");
     content.push_str("}\n\n");
     content.push_str(&format!(":{} {{\n", port));
     // Local development only. HTTPS Preview reaches this through 127.0.0.1 too.

@@ -140,6 +140,20 @@ fn portable_base_from_exe() -> Result<PathBuf, String> {
         .ok_or_else(|| "Cannot determine CHAMP portable base directory".to_string())
 }
 
+/// True when a portable marker sits beside the CHAMP executable, as in the
+/// portable zip. Such a copy cannot update itself: the signed update is an
+/// installer, which would install a second CHAMP instead of replacing this one.
+pub fn runs_from_portable_package() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        .is_some_and(|dir| {
+            PORTABLE_MARKER_NAMES
+                .iter()
+                .any(|marker| dir.join(marker).is_file())
+        })
+}
+
 fn portable_marker_base_dir() -> Option<PathBuf> {
     for dir in portable_marker_dirs() {
         for marker_name in PORTABLE_MARKER_NAMES {

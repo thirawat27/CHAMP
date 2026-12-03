@@ -273,49 +273,57 @@ pub(crate) fn stop_runtime_processes_by_executable(
 
 #[cfg(target_os = "windows")]
 pub(super) fn find_process_ids_by_executable(executable: &Path) -> Result<Vec<u32>, String> {
-    // Derive the process name (e.g. "caddy.exe") from the path so this function
-    // works for any runtime binary, not just Caddy.
-    let proc_name = executable
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("caddy.exe")
-        .replace('\'', "''");
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
-    // dunce strips the `\\?\` verbatim prefix that std's canonicalize adds on
-    // Windows. Win32_Process.ExecutablePath never carries it, so comparing
-    // against a verbatim path matched nothing and every stale-process cleanup
-    // silently found zero processes.
-    let full_path = dunce::canonicalize(executable)
-        .unwrap_or_else(|_| executable.to_path_buf())
-        .to_string_lossy()
-        .replace('\'', "''");
+    // Read in-process. This used to spawn PowerShell for `Get-CimInstance
+    // Win32_Process`, about 650 ms a call; one stack start made eight of them,
+    // over half of its time.
+    let Some(file_name) = executable.file_name() else {
+        return Ok(Vec::new());
+    };
+    // dunce strips the `\\?\` verbatim prefix that std's canonicalize adds;
+    // process image paths never carry it.
+    let target = dunce::canonicalize(executable).unwrap_or_else(|_| executable.to_path_buf());
 
-    let script = format!(
-        "$target = '{}'; \
-         Get-CimInstance Win32_Process -Filter \"Name = '{}'\" | \
-         Where-Object {{ $_.ExecutablePath -and ([System.IO.Path]::GetFullPath($_.ExecutablePath) -ieq $target) }} | \
-         ForEach-Object {{ $_.ProcessId }}",
-        full_path, proc_name
+    let mut system =
+        System::new().map_err(|e| format!("Failed to inspect running processes: {e}"))?;
+    // Names first (cheap), then the image path of only the candidates.
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let candidates: Vec<sysinfo::Pid> = system
+        .processes()
+        .iter()
+        .filter(|(_, process)| process.name().eq_ignore_ascii_case(file_name))
+        .map(|(pid, _)| *pid)
+        .collect();
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&candidates),
+        false,
+        ProcessRefreshKind::nothing().with_exe(UpdateKind::Always),
     );
 
-    let mut cmd = configure_no_window(Command::new("powershell"));
-    let output = cmd
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .output()
-        .map_err(|e| format!("Failed to inspect {} processes: {}", proc_name, e))?;
+    let mut pids: Vec<u32> = candidates
+        .into_iter()
+        .filter(|pid| {
+            system
+                .process(*pid)
+                .and_then(|process| process.exe())
+                .is_some_and(|exe| same_windows_path(exe, &target))
+        })
+        .map(|pid| pid.as_u32())
+        .collect();
+    pids.sort_unstable();
+    Ok(pids)
+}
 
-    if !output.status.success() {
-        return Err(format!(
-            "Failed to inspect {} processes: {}",
-            proc_name,
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| line.trim().parse::<u32>().ok())
-        .collect())
+/// Windows paths compare case-insensitively.
+#[cfg(target_os = "windows")]
+fn same_windows_path(a: &Path, b: &Path) -> bool {
+    let a = dunce::simplified(a).to_string_lossy();
+    let b = dunce::simplified(b).to_string_lossy();
+    a.to_lowercase() == b.to_lowercase()
 }
 
 /// Unix implementation: uses `pgrep -f <path>` to find processes whose
@@ -462,6 +470,23 @@ pub(super) fn process_exists(pid: u32) -> bool {
 
 #[cfg(target_os = "windows")]
 pub(super) fn process_exists_uncached(pid: u32) -> bool {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+    // In-process instead of spawning `tasklist` (100-200 ms) on every check.
+    let Ok(mut system) = System::new() else {
+        return process_exists_tasklist(pid);
+    };
+    let pid_key = Pid::from_u32(pid);
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid_key]),
+        false,
+        ProcessRefreshKind::nothing(),
+    );
+    system.process(pid_key).is_some()
+}
+
+#[cfg(target_os = "windows")]
+fn process_exists_tasklist(pid: u32) -> bool {
     let mut cmd = configure_no_window(Command::new("tasklist"));
     cmd.args(["/FI", &format!("PID eq {}", pid), "/FO", "CSV", "/NH"])
         .output()

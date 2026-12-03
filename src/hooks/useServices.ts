@@ -19,6 +19,7 @@ import {
   ServiceState,
   ServiceType,
   getStackServiceTypes,
+  isDatabaseService,
 } from "../types/services";
 
 interface UseServicesOptions {
@@ -123,6 +124,14 @@ export function useServices({ settings, notify }: UseServicesOptions): ServicesC
         for (const serviceType of stackServiceTypes) {
           const service = next[serviceType];
           if (!service) continue;
+          // Restart keeps a running database up (restart_all in the backend).
+          if (
+            command === "restart_all_services" &&
+            isDatabaseService(serviceType) &&
+            service.state === ServiceState.Running
+          ) {
+            continue;
+          }
           next[serviceType] = {
             ...service,
             state: transitionState,

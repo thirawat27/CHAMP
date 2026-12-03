@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { useUpdateStore } from "./updateStore";
 
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: vi.fn() }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: vi.fn() }));
 vi.mock("../utils/tauri", () => ({ isTauriRuntime: () => true }));
@@ -18,7 +20,25 @@ const makeUpdate = (download: () => Promise<void>) =>
 describe("update install", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useUpdateStore.setState({ phase: "available", update: null, progress: null, error: null });
+    useUpdateStore.setState({
+      phase: "available",
+      update: null,
+      progress: null,
+      error: null,
+      portablePackage: false,
+    });
+  });
+
+  it("opens the release page instead of running the installer in a portable copy", async () => {
+    const update = makeUpdate(async () => {});
+    useUpdateStore.setState({ update, portablePackage: true });
+
+    await useUpdateStore.getState().install();
+
+    expect(openUrl).toHaveBeenCalledWith("https://github.com/thirawat27/CHAMP/releases/tag/v9.9.9");
+    expect(update.download).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalledWith("prepare_for_update");
+    expect(relaunch).not.toHaveBeenCalled();
   });
 
   it("leaves services running when the download fails", async () => {
@@ -96,5 +116,15 @@ describe("update check", () => {
 
     expect(useUpdateStore.getState().phase).toBe("error");
     expect(useUpdateStore.getState().error).toContain("network down");
+  });
+
+  it("remembers that CHAMP runs from the portable zip", async () => {
+    vi.mocked(check).mockResolvedValue(null);
+    vi.mocked(invoke).mockResolvedValue({ portable_package: true });
+
+    await useUpdateStore.getState().checkNow();
+
+    expect(invoke).toHaveBeenCalledWith("get_app_paths");
+    expect(useUpdateStore.getState().portablePackage).toBe(true);
   });
 });

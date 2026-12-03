@@ -169,6 +169,8 @@ export function ServiceCard({
   return (
     <article
       className={`service-card state-${state}`}
+      id={`service-card-${serviceType}`}
+      tabIndex={-1}
       data-testid={`service-card-${serviceType}`}
       {...props}
     >

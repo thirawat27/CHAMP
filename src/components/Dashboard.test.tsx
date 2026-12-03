@@ -746,6 +746,13 @@ describe("Dashboard Component", () => {
 
       expect(await screen.findByText("Restarting stack")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /restarting/i })).toBeDisabled();
+      // Restart keeps a running database up; only Caddy and PHP restart.
+      expect(screen.getByTestId(`service-state-${ServiceType.MySQL}`)).toHaveTextContent(
+        /running/i
+      );
+      expect(screen.getByTestId(`service-state-${ServiceType.Caddy}`)).toHaveTextContent(
+        /starting/i
+      );
 
       resolveRestart(runningMap);
 

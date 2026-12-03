@@ -121,6 +121,11 @@ impl CaddyLaunch<'_> {
             .arg("--config")
             .arg(&caddyfile_path)
             .current_dir(&paths.config_dir)
+            // Caddy keeps its storage (certificates, locks) and config in
+            // `<XDG dir>/caddy`, else in the user's profile (%APPDATA%\Caddy),
+            // outside the CHAMP or portable folder.
+            .env("XDG_DATA_HOME", &paths.config_dir)
+            .env("XDG_CONFIG_HOME", &paths.config_dir)
             .log_output_to(log_file, "Caddy")?
             .spawn()
             .map_err(|e| format!("Failed to start Caddy: {}", e))?;

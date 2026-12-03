@@ -178,7 +178,7 @@ pub(super) fn tool_definitions(read_only: bool) -> Vec<Value> {
         tools.extend([
             tool("start_stack", "Start stack", "Start Caddy, PHP-FPM, the selected database, enabled add-ons, and background tasks marked to start with the stack.", none.clone(), &[], false),
             tool("stop_stack", "Stop stack", "Stop every CHAMP service, add-on, background task, and the HTTPS preview.", none.clone(), &[], false),
-            tool("restart_stack", "Restart stack", "Restart Caddy, PHP-FPM, the selected database, and enabled add-ons.", none.clone(), &[], false),
+            tool("restart_stack", "Restart stack", "Restart Caddy, PHP-FPM, and enabled add-ons. A running database keeps running (restart it with restart_service); a stopped one is started.", none.clone(), &[], false),
             tool("start_service", "Start service", "Start one service.", service.clone(), &["service"], false),
             tool("stop_service", "Stop service", "Stop one service.", service.clone(), &["service"], false),
             tool("restart_service", "Restart service", "Restart one service.", service, &["service"], false),

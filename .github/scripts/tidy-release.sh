@@ -68,6 +68,7 @@ add_row() {
   return 0
 }
 add_row "Windows 10/11 (64-bit)" '_x64-setup\.exe$'
+add_row "Windows, portable (no install, runs from any folder or USB drive)" '_x64_portable\.zip$'
 add_row "Windows, managed installs (MSI)" '\.msi$'
 add_row "Mac with Apple Silicon (M1 or newer)" '_macOS_Apple-Silicon\.dmg$'
 add_row "Mac with an Intel processor" '_macOS_Intel\.dmg$'

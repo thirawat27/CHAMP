@@ -327,6 +327,11 @@ pub(super) fn mysql_server_args(
     // every interface. MariaDB has no X Plugin and aborts on unknown options.
     if !is_mariadb_binary(&paths.mysql) {
         args.push("--mysqlx=OFF".into());
+        // MySQL 8+ writes a binary log by default. It only serves replication
+        // and point-in-time recovery, which a local dev server never uses; it
+        // added one file per start (223 MB on one install) and made every
+        // commit about 30% slower. MariaDB has it off already.
+        args.push("--disable-log-bin".into());
     }
 
     if let Some(socket) = mysql_socket_path(paths) {

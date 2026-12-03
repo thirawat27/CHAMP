@@ -1,7 +1,7 @@
 //! Port availability and fallback selection helpers.
 
 use super::platform::stop_runtime_processes_by_executable;
-use crate::constants::{port_check_timeout, port_release_poll, process_stop_wait_timeout};
+use crate::constants::{port_release_poll, process_stop_wait_timeout};
 use crate::process::ServiceType;
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
@@ -15,7 +15,7 @@ const EPHEMERAL_PORTS_FIRST: u16 = 49152;
 pub(super) fn tcp_port_accepts(port: u16) -> bool {
     TcpStream::connect_timeout(
         &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
-        port_check_timeout(),
+        std::time::Duration::from_millis(crate::constants::LOOPBACK_PROBE_TIMEOUT_MS),
     )
     .is_ok()
 }

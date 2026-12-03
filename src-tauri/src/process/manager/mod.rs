@@ -328,12 +328,25 @@ impl ProcessManager {
 
     /// Returns whether the service moved to a different port than it last used.
     fn start_service(&mut self, service: ServiceType) -> Result<bool, String> {
+        match self.launch_service(service)? {
+            Some(moved) => {
+                self.await_service_ready(service)?;
+                Ok(moved)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// Spawn `service` without waiting for it to accept connections. `None`
+    /// when it was already running, else whether it moved to another port.
+    /// Follow with `await_service_ready`.
+    fn launch_service(&mut self, service: ServiceType) -> Result<Option<bool>, String> {
         let service_snapshot = self
             .services
             .get(&service)
             .ok_or_else(|| format!("Service {:?} not found", service))?;
         if service_snapshot.state.is_running() {
-            return Ok(false);
+            return Ok(None);
         }
         let previous_port = service_snapshot.port;
 
@@ -382,17 +395,32 @@ impl ProcessManager {
             ),
             ServiceType::MySQL => start_mysql(service_process, &paths),
             ServiceType::PostgreSQL => start_postgresql(service_process, &paths),
-        }
-        .and_then(|()| wait_until_ready(service_process, ready_timeout_for(service)));
+        };
 
         match result {
+            Ok(()) => Ok(Some(selected_port != previous_port)),
+            Err(e) => {
+                service_process.state = ServiceState::Error;
+                service_process.error_message = Some(e.clone());
+                Err(e)
+            }
+        }
+    }
+
+    /// Wait for a service `launch_service` spawned to accept connections.
+    fn await_service_ready(&mut self, service: ServiceType) -> Result<(), String> {
+        let service_process = self
+            .services
+            .get_mut(&service)
+            .ok_or_else(|| format!("Service {:?} not found", service))?;
+        match wait_until_ready(service_process, ready_timeout_for(service)) {
             Ok(()) => {
                 service_process.state = ServiceState::Running;
                 service_process.error_message = None;
                 if service == ServiceType::Caddy {
                     crate::tunnel::stop_if_not_forwarding_to(service_process.port);
                 }
-                Ok(selected_port != previous_port)
+                Ok(())
             }
             Err(e) => {
                 service_process.state = ServiceState::Error;
@@ -522,8 +550,34 @@ impl ProcessManager {
             .filter(|service| self.status(*service).is_running())
             .collect();
         let moved = self.prepare_stack_ports()?;
+
+        // The database takes longest to get ready (about 2 s for MySQL) and
+        // nothing needs it to be ready to start: every port was picked above.
+        // So it is launched first, PHP and the web server start while it
+        // loads, and only then is it waited for.
+        let database = active_database_service(&self.settings.package_selection);
+        let database_launch = self.launch_service(database)?;
+        let mut others = Ok(());
         for service in stack_start_services(&self.settings.package_selection) {
-            self.start(service)?;
+            if service != database {
+                others = self.start(service);
+                if others.is_err() {
+                    break;
+                }
+            }
+        }
+        // Wait even when another service failed, so the database card ends up
+        // Running or Error rather than stuck on Starting.
+        let database_ready =
+            database_launch.map(|moved| (self.await_service_ready(database), moved));
+        others?;
+        if let Some((ready, moved)) = database_ready {
+            ready?;
+            if moved {
+                for dependent in port_dependents(database) {
+                    self.restart_after_port_change(*dependent);
+                }
+            }
         }
 
         // Services started above already got the new ports; only one that was
@@ -542,8 +596,23 @@ impl ProcessManager {
         Ok(())
     }
 
+    /// Restart the web server and PHP. A healthy database keeps running: about
+    /// 1.6 s of a full restart was mysqld shutting down and loading again,
+    /// and nothing a restart is for (php.ini, extensions, site rules, a stuck
+    /// PHP) needs that. A stopped or failed database is started as usual; the
+    /// database card's own Restart still restarts it.
     pub fn restart_all(&mut self) -> Result<(), String> {
-        self.stop_stack()?;
+        self.update_health();
+        let database = active_database_service(&self.settings.package_selection);
+        let keep_database = self.status(database) == ServiceState::Running;
+        for service in ALL_SERVICES {
+            if keep_database && service == database {
+                continue;
+            }
+            if self.status(service) != ServiceState::Stopped {
+                let _ = self.stop(service);
+            }
+        }
         self.start_all()
     }
 

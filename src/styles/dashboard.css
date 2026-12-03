@@ -305,6 +305,39 @@
   grid-row: 1 / span 2;
 }
 
+/* A service node is a button over the whole chip: it jumps to that card. */
+.path-node:has(.path-node-hit) {
+  position: relative;
+  cursor: pointer;
+}
+
+.path-node-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.path-node-hit:focus-visible {
+  outline: 2px solid var(--color-accent, currentColor);
+  outline-offset: 2px;
+}
+
+.service-card:focus {
+  outline: none;
+}
+
+.service-card.revealed {
+  border-color: var(--color-accent, var(--border-color));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--color-accent, currentColor) 30%, transparent),
+    var(--shadow-card);
+}
+
 .node-name {
   display: inline-flex;
   align-items: center;

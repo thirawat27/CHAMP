@@ -5,8 +5,88 @@ the format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-03
+
+Restart takes under half a second instead of almost nine, starting the stack
+is about three times faster on Windows, and Windows gets a portable zip. This
+release also adds new projects in one step, database backups, and a projects
+card on the dashboard, and keeps Caddy's and MySQL's files from growing or
+spreading outside the CHAMP folder.
+
+### Performance
+
+- **Restart All takes about 0.4 s (was 8.8 s).** Restart now starts Caddy and
+  PHP again and leaves a running database up. About 1.6 s of a full restart
+  was mysqld shutting down and loading again, and nothing a restart is for
+  (php.ini, extensions, site rules, a stuck PHP) needs it. A stopped or
+  failed database is started as before, the database card's own Restart
+  button still restarts it, and saving Settings (for example a new port)
+  still restarts everything. The AI agent's `restart_stack` tool follows the
+  same rule.
+- **The stack starts about three times faster on Windows.** Four causes,
+  each measured and fixed:
+  - Finding CHAMP's own running programs (to reuse, clean up, or verify one
+    before stopping it) started PowerShell and queried WMI, about 650 ms a
+    lookup, eight lookups per start. CHAMP now reads the process list
+    itself (about 18 ms), and "is this process still alive" no longer
+    starts `tasklist`. Stopping Caddy or PHP went from 0.7 s to 0.07 s.
+  - Windows does not refuse a connection to a closed local port at once
+    (it retries for about 2 s), so every "is it listening yet?" check of a
+    service that was still starting sat out its whole 300 ms timeout.
+    These checks now give up after 50 ms (a listening local port answers in
+    under 1 ms) and repeat every 50 ms, so each service is noticed as soon
+    as it is up.
+  - The database, which takes longest to load, is launched first, and PHP
+    and Caddy start while it loads, instead of one after the other.
+  - MySQL no longer writes a binary log (see below).
+
+  Measured on a real install (PHP-FPM, MySQL 9.7 with its data, Caddy):
+
+  | Action      | 2.3.0 | 2.4.0              |
+  | ----------- | ----- | ------------------ |
+  | Start all   | 8.3 s | 2.7 s, then less\* |
+  | Restart all | 8.8 s | 0.4 s\*            |
+  | Stop all    | 3.3 s | 1.0 s              |
+
+  \* Launching the database first and the binary-log change came after the
+  2.7 s measurement and were measured on a copy of the same runtimes with a
+  new database: start all 1.1–1.3 s before them, 0.9 s after; restart
+  2.0 s before, 0.4 s after. The rest of a start is the programs' own load
+  time (mysqld about 1.2 s with this install's data).
+
+- **Faster MySQL writes, and no more binary-log pile-up.** MySQL 8 and newer
+  write a binary log by default. It only serves replication and
+  point-in-time recovery, which a local dev server never uses, yet every
+  commit waited for it: 2,000 single-row inserts took 1.5 s with it and
+  1.1 s without (about 30% faster migrations, seeders, and imports). It
+  also added a file per start: one install had 86 `binlog.*` files, 223 MB,
+  half its MySQL folder. CHAMP now starts MySQL with `--disable-log-bin`
+  (MariaDB has it off already). Old `binlog.*` files and `binlog.index` in
+  `mysql/data` are no longer used and can be deleted while MySQL is stopped.
+  It also ends MySQL's "This function has none of DETERMINISTIC…" error
+  when creating stored functions.
+- The dashboard, add-ons, and AI agent tools wait less during a start or
+  stop, since they share the lock that a start or stop holds.
+
 ### Added
 
+- **Windows portable zip.** Every release now has
+  `CHAMP_<version>_x64_portable.zip`: unzip it anywhere (a USB drive works)
+  and run `CHAMP.exe`. Everything CHAMP downloads and saves goes to the
+  `data` folder beside it, nothing to the user profile. Portable mode was
+  supported since 1.3.0 through a `champ-portable` marker file, but no release
+  ever shipped a portable build. A portable copy cannot install updates
+  (the signed update is an installer, which would add a second CHAMP), so
+  its update button reads "Download portable" and opens the release page.
+- **Click the request path to reach a service.** Each service in the request
+  path at the top (Caddy, PHP-FPM, the database) is now a button that
+  scrolls to that service's card and highlights it. In a small window the
+  card of a failed service, with Diagnose and Start, was often below the
+  fold, while its red node at the top was always visible.
+- **Projects card on the dashboard.** Every project folder is listed on the
+  main window with always-visible actions: open the site, the folder, a
+  terminal, and the framework config. Long lists get a filter, and the card
+  has a capped height so the dashboard stays tidy.
 - **New project (Quick app).** A New project tab in the Add-on services
   window (`Ctrl+E`) creates a project folder in one step: Blank, Laravel,
   Symfony, CodeIgniter 4, CakePHP, Slim, WordPress, or any Composer package
@@ -22,6 +102,33 @@ the format follows [Keep a Changelog](https://keepachangelog.com/).
   schedule, keeping the newest automatic dumps per database. AI agents get
   `list_backups` and `backup_database`; restoring and deleting stay with the
   user.
+
+### Fixed
+
+- **Caddy's access log no longer grows without limit.** It logs every
+  request with its headers (about 1.5 KB each), and nothing in CHAMP reads
+  it; one install had reached 77 MB in five weeks, and Caddy's default
+  rotation allowed up to 1 GB. It now rolls at 10 MB and keeps two older
+  files (compressed). An existing large file is rolled on the first request
+  after updating.
+- **Caddy keeps its files inside the CHAMP folder.** It used to write
+  `autosave.json` and its storage (locks, instance ID) to `%APPDATA%\Caddy`
+  (`~/.config/caddy`, `~/.local/share/caddy` elsewhere), outside the CHAMP
+  data folder and outside a portable folder. Its storage now lives in
+  `config/caddy/`, and the config autosave is off (CHAMP writes the
+  Caddyfile on every start anyway). The old `%APPDATA%\Caddy` folder is not
+  used any more and can be deleted.
+- **Linux AppImage starts again.** The 2.2.0 AppImage could not launch: the
+  bundler had saved an expired-link HTML page as its `AppRun` launcher. The
+  release build now downloads `AppRun` itself with retries and an ELF check,
+  and checks the finished AppImage's launcher and binary before uploading.
+
+### Changed
+
+- Composer's `composer` command is on the `PATH` of CHAMP's terminal
+  (`Ctrl+T`) once Quick app has downloaded it.
+- The in-app guide covers Quick app, backups, the projects card, and the
+  clickable request path, in Thai and English.
 
 ## [2.3.0] - 2026-12-02
 
@@ -426,6 +533,12 @@ self-updates.
 
 - 2.0.0 has no macOS installers (the macOS build failed). Fixed in 2.1.0.
 
+[Unreleased]: https://github.com/thirawat27/CHAMP/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/thirawat27/CHAMP/compare/v2.3.0...v2.4.0
+[2.3.0]: https://github.com/thirawat27/CHAMP/compare/v2.2.1...v2.3.0
+[2.2.1]: https://github.com/thirawat27/CHAMP/compare/v2.2.0...v2.2.1
+[2.2.0]: https://github.com/thirawat27/CHAMP/compare/v2.1.3...v2.2.0
+[2.1.3]: https://github.com/thirawat27/CHAMP/compare/v2.1.2...v2.1.3
 [2.1.2]: https://github.com/thirawat27/CHAMP/compare/v2.1.1...v2.1.2
 [2.1.1]: https://github.com/thirawat27/CHAMP/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/thirawat27/CHAMP/compare/v2.0.0...v2.1.0

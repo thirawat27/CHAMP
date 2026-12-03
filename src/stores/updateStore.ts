@@ -6,16 +6,19 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
 import { AUTO_CHECK_INTERVAL_MS } from "../constants";
+import { AppPaths } from "../types/services";
 import { isTauriRuntime } from "../utils/tauri";
 
 type UpdatePhase =
   "idle" | "checking" | "available" | "current" | "unpublished" | "installing" | "error";
 
 const LAST_CHECK_KEY = "champ:last-update-check";
+const RELEASES_URL = "https://github.com/thirawat27/CHAMP/releases";
 
 interface UpdateState {
   phase: UpdatePhase;
@@ -24,6 +27,12 @@ interface UpdateState {
   progress: number | null;
   error: string | null;
   checkedAt: number | null;
+  /**
+   * Started from the portable zip. The signed update is an installer, which
+   * would add a second CHAMP instead of replacing this one, so the release
+   * page is opened instead.
+   */
+  portablePackage: boolean;
   checkNow: (options?: { silent?: boolean }) => Promise<void>;
   /** Check once a day at most; failures stay silent. */
   autoCheck: () => Promise<void>;
@@ -49,12 +58,17 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   progress: null,
   error: null,
   checkedAt: readLastCheck(),
+  portablePackage: false,
 
   checkNow: async ({ silent = false } = {}) => {
     if (!isTauriRuntime() || get().phase === "checking" || get().phase === "installing") return;
     set({ phase: "checking", error: null });
     try {
-      const update = await check();
+      const [update, paths] = await Promise.all([
+        check(),
+        invoke<AppPaths>("get_app_paths").catch(() => null),
+      ]);
+      set({ portablePackage: paths?.portable_package === true });
       const now = Date.now();
       try {
         localStorage.setItem(LAST_CHECK_KEY, String(now));
@@ -80,6 +94,14 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   install: async () => {
     const update = get().update;
     if (!update) return;
+    if (get().portablePackage) {
+      try {
+        await openUrl(`${RELEASES_URL}/tag/v${update.version}`);
+      } catch (error) {
+        set({ phase: "error", error: String(error) });
+      }
+      return;
+    }
     set({ phase: "installing", progress: null, error: null });
     let prepared = false;
     try {

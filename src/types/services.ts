@@ -237,6 +237,10 @@ export const getStackServiceTypes = (selection?: DatabaseSelection | null): Serv
   getActiveDatabaseService(selection),
 ];
 
+/** MySQL or PostgreSQL: the database role of the stack. */
+export const isDatabaseService = (serviceType: ServiceType): boolean =>
+  serviceType === ServiceType.MySQL || serviceType === ServiceType.PostgreSQL;
+
 /** Every service CHAMP manages, in display order. */
 export const ALL_SERVICE_TYPES = [
   ServiceType.Caddy,
@@ -327,6 +331,8 @@ export interface InstalledPhpVersion {
 export interface AppPaths {
   base_dir: string;
   portable: boolean;
+  /** Started from the portable zip: updates are downloaded, not installed. */
+  portable_package?: boolean;
   runtime_dir: string;
   config_dir: string;
   mysql_data_dir: string;

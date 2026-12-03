@@ -24,6 +24,24 @@ interface RequestPathProps {
   onOpenDatabaseTool: () => void;
 }
 
+/** How long a card stays highlighted after a path node is clicked. */
+const REVEAL_HIGHLIGHT_MS = 1400;
+
+/**
+ * Scroll a service card into view and focus it. In a small window a failed
+ * service's card (with Diagnose and Start) sits below the fold, while its red
+ * node in the path is always visible.
+ */
+export function revealServiceCard(serviceType: ServiceType) {
+  const card = document.getElementById(`service-card-${serviceType}`);
+  if (!card) return;
+  const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  card.scrollIntoView?.({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
+  card.focus({ preventScroll: true });
+  card.classList.add("revealed");
+  window.setTimeout(() => card.classList.remove("revealed"), REVEAL_HIGHLIGHT_MS);
+}
+
 /** The request path: browser -> Caddy -> PHP-FPM -> active database. */
 export function RequestPath({
   services,
@@ -77,6 +95,20 @@ export function RequestPath({
               aria-hidden="true"
             />,
             <li key={node.serviceType} className={`path-node ${node.state}`}>
+              <button
+                type="button"
+                className="path-node-hit"
+                data-testid={`path-node-${node.serviceType}`}
+                aria-label={t.showServiceCard.replace(
+                  "{service}",
+                  SERVICE_DISPLAY_NAMES[node.serviceType]
+                )}
+                title={t.showServiceCard.replace(
+                  "{service}",
+                  SERVICE_DISPLAY_NAMES[node.serviceType]
+                )}
+                onClick={() => revealServiceCard(node.serviceType)}
+              />
               <span className="node-led" aria-hidden="true" />
               <span className="node-name">
                 <Icon size={14} /> {SERVICE_DISPLAY_NAMES[node.serviceType]}

@@ -52,6 +52,7 @@ const backups = {
 const paths = {
   base_dir: "C:\\Users\\dev\\AppData\\Local\\CHAMP",
   portable: false,
+  portable_package: false,
   runtime_dir: "C:\\Users\\dev\\AppData\\Local\\CHAMP\\runtime",
   config_dir: "C:\\Users\\dev\\AppData\\Local\\CHAMP\\config",
   mysql_data_dir: "C:\\Users\\dev\\AppData\\Local\\CHAMP\\mysql\\data",
