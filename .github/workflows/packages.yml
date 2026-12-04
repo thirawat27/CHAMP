@@ -23,6 +23,12 @@ on:
         description: CHAMP version or tag (2.4.1 or v2.4.1)
         required: true
         type: string
+      channel:
+        description: Publish to one channel only
+        required: false
+        default: all
+        type: choice
+        options: [all, winget, chocolatey]
 
 permissions:
   contents: read
@@ -43,6 +49,7 @@ jobs:
 
   winget:
     needs: version
+    if: ${{ (inputs.channel || 'all') == 'all' || inputs.channel == 'winget' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check for the token
@@ -64,6 +71,7 @@ jobs:
 
   chocolatey:
     needs: version
+    if: ${{ (inputs.channel || 'all') == 'all' || inputs.channel == 'chocolatey' }}
     runs-on: windows-latest
     steps:
       - name: Check for the key
