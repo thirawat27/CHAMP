@@ -80,6 +80,22 @@ Download the latest release from [Releases](https://github.com/thirawat27/CHAMP/
 
 Each release page starts with a "Which file do I download?" table. The `.app.tar.gz` files and `latest.json` are for the built-in updater.
 
+### Package managers
+
+| Platform | Source | Install | Update |
+|---|---|---|---|
+| Windows | [winget](https://github.com/microsoft/winget-pkgs) | `winget install thirawat27.CHAMP` | built-in updater or `winget upgrade thirawat27.CHAMP` |
+| Windows | [Scoop](https://github.com/thirawat27/scoop-bucket) (portable) | `scoop bucket add champ https://github.com/thirawat27/scoop-bucket`<br>`scoop install champ/champ` | `scoop update champ` |
+| Windows | [Chocolatey](https://community.chocolatey.org/packages/champ) | `choco install champ` | built-in updater or `choco upgrade champ` |
+| macOS | [Homebrew tap](https://github.com/thirawat27/homebrew-tap) | `brew install --cask thirawat27/tap/champ` | built-in updater |
+| Linux (Arch) | [AUR](https://aur.archlinux.org/packages/champ-bin) | `yay -S champ-bin` | `yay -Syu` |
+| Linux (AppImage) | [AppImageHub](https://appimage.github.io/CHAMP/) | download the AppImage from the page | built-in updater |
+| Linux (AppImage) | [AM / AppMan](https://github.com/ivan-hc/AM) | `am -i champ` (or `appman -i champ`) | `am -u champ` |
+
+winget, Chocolatey, and the AUR list CHAMP once their first submission is reviewed; until then use another row or the release page.
+
+Every source follows new releases on its own: the Scoop bucket and Homebrew tap check for a new version every few hours, AM and AppImageHub read the latest release, and the release workflow sends winget, the AUR, and Chocolatey the new version (see [Releasing](#-releasing)). Scoop keeps CHAMP's data in its persist folder, so `scoop update` never touches your projects or databases.
+
 On first launch the setup wizard checks system libraries, lets you pick PHP / database versions (defaults are the newest), and downloads everything in parallel.
 
 ---
@@ -251,6 +267,15 @@ Required repository secrets:
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — only if the key has a password
 
 Keep the private key out of the repository; losing it means existing installs can no longer verify updates.
+
+Optional secrets (each turns on one step; without it that step is skipped):
+
+- `APPIMAGE_GPG_PRIVATE_KEY` (and `APPIMAGE_GPG_PASSPHRASE` if it has one) — GPG-signs the AppImage; the public key is in [keys/](keys/)
+- `WINGET_TOKEN` — classic GitHub token with `public_repo`; opens the winget-pkgs update pull request
+- `AUR_SSH_PRIVATE_KEY` — SSH key registered on the AUR account; pushes `champ-bin`
+- `CHOCOLATEY_API_KEY` — pushes the Chocolatey package
+
+After the release page is published, `release.yml` calls [packages.yml](.github/workflows/packages.yml), which publishes to winget, the AUR, and Chocolatey. Run it by hand (Actions → Publish to package managers) to publish one version again. The Scoop bucket and Homebrew tap update themselves.
 
 ---
 

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Packed and pushed by .github/workflows/packages.yml; the version is set at pack time. -->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>champ</id>
+    <version>2.4.1</version>
+    <title>CHAMP</title>
+    <authors>thirawat27</authors>
+    <owners>thirawat27</owners>
+    <projectUrl>https://github.com/thirawat27/CHAMP</projectUrl>
+    <iconUrl>https://raw.githubusercontent.com/thirawat27/CHAMP/main/src-tauri/icons/128x128.png</iconUrl>
+    <licenseUrl>https://github.com/thirawat27/CHAMP/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/thirawat27/CHAMP</projectSourceUrl>
+    <docsUrl>https://github.com/thirawat27/CHAMP#readme</docsUrl>
+    <bugTrackerUrl>https://github.com/thirawat27/CHAMP/issues</bugTrackerUrl>
+    <releaseNotes>https://github.com/thirawat27/CHAMP/blob/main/CHANGELOG.md</releaseNotes>
+    <tags>php mysql postgresql caddy phpmyadmin adminer web-development local-server</tags>
+    <summary>A light, self-updating local web development stack for PHP.</summary>
+    <description>CHAMP runs a local PHP stack from one desktop app: Caddy (web server), PHP-FPM, MySQL or PostgreSQL, and phpMyAdmin or Adminer. Every folder in the projects directory is served at its own localhost URL, with optional add-ons such as Redis, Mailpit, and Meilisearch.</description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

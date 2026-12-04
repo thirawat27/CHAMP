@@ -231,6 +231,7 @@ Portable mode can be controlled with `CHAMP_DATA_DIR`, `CHAMP_PORTABLE_DIR`, `CH
 - The agent connector must stay localhost-only, token-protected, and reject requests with an `Origin` header.
 - The updater public key is in `tauri.conf.json`; the private key is a GitHub secret (`TAURI_SIGNING_PRIVATE_KEY`) and must never be committed.
 - The Linux AppImage is GPG-signed only when the `APPIMAGE_GPG_PRIVATE_KEY` secret (armored private key, optional `APPIMAGE_GPG_PASSPHRASE`) exists; release.yml then fails the build if an AppImage carries no signature. Without the secret the AppImage ships unsigned.
+- Package managers: `packages.yml` (called by release.yml after `tidy`, or run by hand with a version) publishes to winget (`WINGET_TOKEN`, MSI installer), the AUR (`AUR_SSH_PRIVATE_KEY`, `packaging/aur/PKGBUILD` from the .deb), and Chocolatey (`CHOCOLATEY_API_KEY`, `packaging/chocolatey/`); each job skips without its secret. The Scoop bucket (`thirawat27/scoop-bucket`, portable zip, `persist: data`) and Homebrew tap (`thirawat27/homebrew-tap`) follow releases by themselves, so keep the asset names (`_x64_portable.zip`, `_x64_en-US.msi`, `_amd64.deb`, `_macOS_Apple-Silicon.dmg`, `_macOS_Intel.dmg`) stable.
 
 ## Testing Expectations
 

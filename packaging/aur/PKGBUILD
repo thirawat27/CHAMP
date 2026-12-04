@@ -1,0 +1,21 @@
+# Maintainer: thirawat27 <https://github.com/thirawat27>
+# Published by .github/workflows/packages.yml; pkgver and the checksum are
+# rewritten for every release.
+pkgname=champ-bin
+pkgver=2.4.1
+pkgrel=1
+pkgdesc="Light, self-updating local web development stack: Caddy, PHP-FPM, MySQL or PostgreSQL, phpMyAdmin or Adminer"
+arch=('x86_64')
+url="https://github.com/thirawat27/CHAMP"
+license=('MIT')
+depends=('gtk3' 'webkit2gtk-4.1' 'libayatana-appindicator')
+provides=('champ')
+conflicts=('champ')
+options=('!strip' '!debug')
+source_x86_64=("champ-${pkgver}.deb::https://github.com/thirawat27/CHAMP/releases/download/v${pkgver}/CHAMP_${pkgver}_amd64.deb")
+sha256sums_x86_64=('cc4026104f30f672f25d5cbfdba721ff2a06d5ecd7cbcca250d5c81ed71443d5')
+
+package() {
+  bsdtar -xf data.tar.gz -C "$pkgdir"
+  chmod -R u=rwX,go=rX "$pkgdir/usr"
+}

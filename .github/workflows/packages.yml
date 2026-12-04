@@ -1,0 +1,133 @@
+# Publishes a finished release to package managers. release.yml calls this after
+# the release page is tidied; run it by hand to (re)publish one version.
+#
+# Every channel is optional and runs only when its secret exists:
+#   WINGET_TOKEN          classic GitHub token (public_repo) of the account that
+#                         owns the winget-pkgs fork; opens the update PR
+#   AUR_SSH_PRIVATE_KEY   SSH key registered on the AUR account; pushes champ-bin
+#   CHOCOLATEY_API_KEY    API key of the Chocolatey account; pushes the package
+# Scoop (thirawat27/scoop-bucket), Homebrew (thirawat27/homebrew-tap), AM, and
+# AppImageHub follow new releases by themselves and need nothing here.
+
+name: Publish to package managers
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: CHAMP version or tag (2.4.1 or v2.4.1)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: CHAMP version or tag (2.4.1 or v2.4.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.v.outputs.number }}
+    steps:
+      - id: v
+        env:
+          INPUT: ${{ inputs.version }}
+        run: |
+          number="${INPUT#v}"
+          [[ "$number" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version: $INPUT"; exit 1; }
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+  winget:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for the token
+        id: gate
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -n "$WINGET_TOKEN" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "No WINGET_TOKEN secret: skipping winget."; fi
+      - name: Open the winget-pkgs pull request
+        if: steps.gate.outputs.run == 'true'
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: thirawat27.CHAMP
+          version: ${{ needs.version.outputs.number }}
+          release-tag: v${{ needs.version.outputs.number }}
+          installers-regex: '_x64_en-US\.msi$'
+          token: ${{ secrets.WINGET_TOKEN }}
+
+  aur:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for the key
+        id: gate
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          if [ -n "$AUR_SSH_PRIVATE_KEY" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "No AUR_SSH_PRIVATE_KEY secret: skipping AUR."; fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - name: Point the PKGBUILD at this release
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.number }}
+        run: |
+          name="CHAMP_${VERSION}_amd64.deb"
+          sum="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${VERSION}" --jq ".assets[] | select(.name == \"$name\") | .digest")"
+          sum="${sum#sha256:}"
+          [[ "$sum" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::No SHA-256 for $name"; exit 1; }
+          sed -i -e "s/^pkgver=.*/pkgver=${VERSION}/" -e "s/^pkgrel=.*/pkgrel=1/" \
+            -e "s/^sha256sums_x86_64=.*/sha256sums_x86_64=('${sum}')/" packaging/aur/PKGBUILD
+          grep -E '^(pkgver|sha256sums_x86_64)=' packaging/aur/PKGBUILD
+      - name: Push champ-bin to the AUR
+        if: steps.gate.outputs.run == 'true'
+        uses: KSXGitHub/github-actions-deploy-aur@v4.2.0
+        with:
+          pkgname: champ-bin
+          pkgbuild: packaging/aur/PKGBUILD
+          commit_username: thirawat27
+          commit_email: thirawat27@users.noreply.github.com
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: Update to ${{ needs.version.outputs.number }}
+          ssh_keyscan_types: ed25519
+
+  chocolatey:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - name: Check for the key
+        id: gate
+        shell: pwsh
+        env:
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        run: |
+          if ($env:CHOCOLATEY_API_KEY) { "run=true" >> $env:GITHUB_OUTPUT } else { "No CHOCOLATEY_API_KEY secret: skipping Chocolatey." }
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - name: Pack and push
+        if: steps.gate.outputs.run == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.number }}
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        run: |
+          $name = "CHAMP_$($env:VERSION)_x64_en-US.msi"
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/v$env:VERSION" | ConvertFrom-Json
+          $sum = "$(($release.assets | Where-Object name -eq $name).digest)" -replace '^sha256:', ''
+          if ($sum -notmatch '^[0-9a-f]{64}$') { throw "No SHA-256 for $name" }
+          $install = 'packaging/chocolatey/tools/chocolateyinstall.ps1'
+          (Get-Content $install) `
+            -replace "^\`$version = '.*'$", "`$version = '$env:VERSION'" `
+            -replace "^\`$checksum = '.*'$", "`$checksum = '$sum'" | Set-Content $install
+          Select-String -Path $install -Pattern '^\$(version|checksum) ='
+          choco pack packaging/chocolatey/champ.nuspec --version $env:VERSION --outputdirectory .
+          choco push "champ.$($env:VERSION).nupkg" --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY
