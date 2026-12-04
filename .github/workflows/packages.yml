@@ -24,11 +24,11 @@ on:
         required: true
         type: string
       channel:
-        description: Publish to one channel only
+        description: Publish to one channel only (check-winget-token only tests WINGET_TOKEN)
         required: false
         default: all
         type: choice
-        options: [all, winget, chocolatey]
+        options: [all, winget, chocolatey, check-winget-token]
 
 permissions:
   contents: read
@@ -49,17 +49,25 @@ jobs:
 
   winget:
     needs: version
-    if: ${{ (inputs.channel || 'all') == 'all' || inputs.channel == 'winget' }}
+    if: ${{ (inputs.channel || 'all') == 'all' || inputs.channel == 'winget' || inputs.channel == 'check-winget-token' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Check for the token
+      - name: Check the token
         id: gate
         env:
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
         run: |
-          if [ -n "$WINGET_TOKEN" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "No WINGET_TOKEN secret: skipping winget."; fi
+          if [ -z "$WINGET_TOKEN" ]; then echo "No WINGET_TOKEN secret: skipping winget."; exit 0; fi
+          login="$(GH_TOKEN="$WINGET_TOKEN" gh api user --jq .login)" || { echo "::error::WINGET_TOKEN is not a working GitHub token"; exit 1; }
+          scopes="$(GH_TOKEN="$WINGET_TOKEN" gh api -i user | grep -i '^x-oauth-scopes:' | cut -d: -f2- | tr -d ' \r')"
+          echo "WINGET_TOKEN belongs to $login with scopes: ${scopes:-none}"
+          case ",$scopes," in
+            *,public_repo,*|*,repo,*) ;;
+            *) echo "::error::WINGET_TOKEN needs the public_repo scope"; exit 1 ;;
+          esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
       - name: Open the winget-pkgs pull request
-        if: steps.gate.outputs.run == 'true'
+        if: steps.gate.outputs.run == 'true' && inputs.channel != 'check-winget-token'
         uses: vedantmgoyal9/winget-releaser@v2
         with:
           identifier: thirawat27.CHAMP
@@ -67,7 +75,6 @@ jobs:
           release-tag: v${{ needs.version.outputs.number }}
           installers-regex: '_x64_en-US\.msi$'
           token: ${{ secrets.WINGET_TOKEN }}
-
 
   chocolatey:
     needs: version
@@ -80,7 +87,7 @@ jobs:
         env:
           CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
         run: |
-          if ($env:CHOCOLATEY_API_KEY) { "run=true" >> $env:GITHUB_OUTPUT } else { "No CHOCOLATEY_API_KEY secret: skipping Chocolatey." }
+          if ($env:CHOCOLATEY_API_KEY) { "run=true" >> $env:GITHUB_OUTPUT } else { "No CHOCOLATEY_API_KEY secret: skipping this channel." }
       - uses: actions/checkout@v4
         if: steps.gate.outputs.run == 'true'
       - name: Pack and push
