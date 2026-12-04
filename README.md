@@ -87,7 +87,7 @@ Each release page starts with a "Which file do I download?" table. The `.app.tar
 | Windows | [winget](https://github.com/microsoft/winget-pkgs) | `winget install thirawat27.CHAMP` | built-in updater or `winget upgrade thirawat27.CHAMP` |
 | Windows | [Scoop](https://github.com/thirawat27/scoop-bucket) (portable) | `scoop bucket add champ https://github.com/thirawat27/scoop-bucket`<br>`scoop install champ/champ` | `scoop update champ` |
 | Windows | [Chocolatey](https://community.chocolatey.org/packages/champ) | `choco install champ` | built-in updater or `choco upgrade champ` |
-| macOS | [Homebrew tap](https://github.com/thirawat27/homebrew-tap) | `brew install --cask thirawat27/tap/champ` | built-in updater |
+| macOS | [Homebrew tap](https://github.com/thirawat27/homebrew-tap) | `brew tap thirawat27/tap`<br>`brew install --cask champ` | built-in updater |
 | Linux (AppImage) | [AppImageHub](https://appimage.github.io/CHAMP/) | download the AppImage from the page | built-in updater |
 | Linux (AppImage) | [AM / AppMan](https://github.com/ivan-hc/AM) | `am -i champ` (or `appman -i champ`) | `am -u champ` |
 
