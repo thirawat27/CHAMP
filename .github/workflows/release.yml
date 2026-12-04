@@ -289,7 +289,7 @@ jobs:
       - name: Remove signature files and add the download guide
         run: bash .github/scripts/tidy-release.sh "$RELEASE_TAG"
 
-  # Publishes the finished release to winget, the AUR, and Chocolatey (each only
+  # Publishes the finished release to winget and Chocolatey (each only
   # when its secret exists; see packages.yml). Skipped when any build failed.
   packages:
     name: Publish to package managers

@@ -4,7 +4,6 @@
 # Every channel is optional and runs only when its secret exists:
 #   WINGET_TOKEN          classic GitHub token (public_repo) of the account that
 #                         owns the winget-pkgs fork; opens the update PR
-#   AUR_SSH_PRIVATE_KEY   SSH key registered on the AUR account; pushes champ-bin
 #   CHOCOLATEY_API_KEY    API key of the Chocolatey account; pushes the package
 # Scoop (thirawat27/scoop-bucket), Homebrew (thirawat27/homebrew-tap), AM, and
 # AppImageHub follow new releases by themselves and need nothing here.
@@ -62,42 +61,6 @@ jobs:
           installers-regex: '_x64_en-US\.msi$'
           token: ${{ secrets.WINGET_TOKEN }}
 
-  aur:
-    needs: version
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check for the key
-        id: gate
-        env:
-          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-        run: |
-          if [ -n "$AUR_SSH_PRIVATE_KEY" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "No AUR_SSH_PRIVATE_KEY secret: skipping AUR."; fi
-      - uses: actions/checkout@v4
-        if: steps.gate.outputs.run == 'true'
-      - name: Point the PKGBUILD at this release
-        if: steps.gate.outputs.run == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.number }}
-        run: |
-          name="CHAMP_${VERSION}_amd64.deb"
-          sum="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${VERSION}" --jq ".assets[] | select(.name == \"$name\") | .digest")"
-          sum="${sum#sha256:}"
-          [[ "$sum" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::No SHA-256 for $name"; exit 1; }
-          sed -i -e "s/^pkgver=.*/pkgver=${VERSION}/" -e "s/^pkgrel=.*/pkgrel=1/" \
-            -e "s/^sha256sums_x86_64=.*/sha256sums_x86_64=('${sum}')/" packaging/aur/PKGBUILD
-          grep -E '^(pkgver|sha256sums_x86_64)=' packaging/aur/PKGBUILD
-      - name: Push champ-bin to the AUR
-        if: steps.gate.outputs.run == 'true'
-        uses: KSXGitHub/github-actions-deploy-aur@v4.2.0
-        with:
-          pkgname: champ-bin
-          pkgbuild: packaging/aur/PKGBUILD
-          commit_username: thirawat27
-          commit_email: thirawat27@users.noreply.github.com
-          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-          commit_message: Update to ${{ needs.version.outputs.number }}
-          ssh_keyscan_types: ed25519
 
   chocolatey:
     needs: version

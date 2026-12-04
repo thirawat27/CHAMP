@@ -10,8 +10,8 @@ the format follows [Keep a Changelog](https://keepachangelog.com/).
 - **Install from package managers.** CHAMP is available from a Scoop bucket
   (`thirawat27/scoop-bucket`, portable build with persisted data), a Homebrew tap
   (`thirawat27/homebrew-tap`), AM/AppMan, and AppImageHub, and is submitted to
-  winget. The README lists every source. Releases now publish to winget, the AUR
-  (`champ-bin`), and Chocolatey automatically when their secrets are set
+  winget. The README lists every source. Releases now publish to winget and Chocolatey
+  automatically when their secrets are set
   (`packages.yml`); the Scoop bucket and Homebrew tap follow releases on their own.
 
 ## [2.4.1] - 2026-12-04
