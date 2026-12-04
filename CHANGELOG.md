@@ -5,6 +5,15 @@ the format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Linux packages name their category.** The AppImage, .deb, and .rpm desktop
+  entries now list CHAMP under Development, so app menus and AppImage catalogs
+  file it correctly instead of leaving it uncategorized.
+- **The AppImage can carry a GPG signature.** When the release has a signing key,
+  the AppImage is signed and the build refuses to publish one without a signature.
+  The public key is in `keys/appimage-signing-key.asc`.
+
 ## [2.4.0] - 2026-12-03
 
 Restart takes under half a second instead of almost nine, starting the stack

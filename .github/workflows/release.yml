@@ -157,6 +157,43 @@ jobs:
           chmod +x "$apprun.part"
           mv "$apprun.part" "$apprun"
 
+      # Embeds a GPG signature in the AppImage (appimagetool, through Tauri's
+      # SIGN / SIGN_KEY / APPIMAGETOOL_SIGN_PASSPHRASE). Only when the
+      # APPIMAGE_GPG_PRIVATE_KEY secret exists, so a fork or a repo without
+      # the key still releases, unsigned as before. With the key, a failed
+      # signature fails the build (APPIMAGETOOL_FORCE_SIGN) instead of
+      # shipping silently unsigned. Updates do not depend on this: the
+      # updater checks its own signature (TAURI_SIGNING_PRIVATE_KEY).
+      - name: Import the AppImage signing key
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE_GPG_PRIVATE_KEY: ${{ secrets.APPIMAGE_GPG_PRIVATE_KEY }}
+          APPIMAGE_GPG_PASSPHRASE: ${{ secrets.APPIMAGE_GPG_PASSPHRASE }}
+        run: |
+          if [ -z "$APPIMAGE_GPG_PRIVATE_KEY" ]; then
+            echo "No APPIMAGE_GPG_PRIVATE_KEY secret: the AppImage is not GPG-signed."
+            exit 0
+          fi
+          printf '%s\n' "$APPIMAGE_GPG_PRIVATE_KEY" | gpg --batch --import
+          key_id="$(gpg --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')"
+          if [ -z "$key_id" ]; then
+            echo "::error::APPIMAGE_GPG_PRIVATE_KEY holds no secret key"
+            exit 1
+          fi
+          # appimagetool passes the passphrase through gpg-agent's loopback.
+          echo "allow-loopback-pinentry" >> ~/.gnupg/gpg-agent.conf
+          gpgconf --kill gpg-agent
+          {
+            echo "SIGN=1"
+            echo "SIGN_KEY=$key_id"
+            echo "APPIMAGETOOL_FORCE_SIGN=1"
+          } >> "$GITHUB_ENV"
+          if [ -n "$APPIMAGE_GPG_PASSPHRASE" ]; then
+            echo "::add-mask::$APPIMAGE_GPG_PASSPHRASE"
+            echo "APPIMAGETOOL_SIGN_PASSPHRASE=$APPIMAGE_GPG_PASSPHRASE" >> "$GITHUB_ENV"
+          fi
+          echo "The AppImage will be signed with key $key_id"
+
       - name: Build, sign, and publish
         uses: tauri-apps/tauri-action@fce9c6108b31ea247710505d3aaaa893ee6768d4 # v0
         env:
@@ -220,6 +257,15 @@ jobs:
           files=(src-tauri/target/release/bundle/appimage/*.AppImage)
           [ ${#files[@]} -gt 0 ] || { echo "::error::No AppImage was built"; exit 1; }
           for f in "${files[@]}"; do bash .github/scripts/check-appimage.sh "$f"; done
+          if [ "${SIGN:-}" = "1" ]; then
+            for f in "${files[@]}"; do
+              if [ -z "$("$f" --appimage-signature 2>/dev/null | tr -d '[:space:]')" ]; then
+                echo "::error::$(basename "$f") has no GPG signature"
+                exit 1
+              fi
+              echo "signed: $(basename "$f")"
+            done
+          fi
 
   # Runs once every platform has uploaded: removes the unused *.sig files and
   # puts a "which file do I download?" table above the release notes.
