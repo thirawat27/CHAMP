@@ -5,6 +5,8 @@ the format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-04
+
 ### Changed
 
 - **Linux packages name their category.** The AppImage, .deb, and .rpm desktop
@@ -542,7 +544,8 @@ self-updates.
 
 - 2.0.0 has no macOS installers (the macOS build failed). Fixed in 2.1.0.
 
-[Unreleased]: https://github.com/thirawat27/CHAMP/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/thirawat27/CHAMP/compare/v2.4.1...HEAD
+[2.4.1]: https://github.com/thirawat27/CHAMP/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/thirawat27/CHAMP/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/thirawat27/CHAMP/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/thirawat27/CHAMP/compare/v2.2.0...v2.2.1

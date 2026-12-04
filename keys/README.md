@@ -1,7 +1,7 @@
 # Release signing keys
 
 `appimage-signing-key.asc` is the public GPG key that signs the Linux AppImage
-(from the first release after 2.4.0).
+(from 2.4.1 on).
 
 Fingerprint: `9F0C D464 A685 5B57 63B9  618E 5DAC 2570 9781 25CF`
 
