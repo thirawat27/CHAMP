@@ -5,6 +5,8 @@ the format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-15
+
 ### Added
 
 - **Install from package managers.** CHAMP is available from a Scoop bucket
@@ -13,6 +15,13 @@ the format follows [Keep a Changelog](https://keepachangelog.com/).
   winget. The README lists every source. Releases now publish to winget and Chocolatey
   automatically when their secrets are set
   (`packages.yml`); the Scoop bucket and Homebrew tap follow releases on their own.
+
+### Fixed
+
+- **Selecting text no longer closes a window.** Dragging from inside Settings,
+  Add-on services, the guide, Log Doctor, or the shortcut help and releasing
+  outside it closed the window and dropped unsaved settings. Only a real click
+  outside closes it now.
 
 ## [2.4.1] - 2026-12-04
 
@@ -553,7 +562,8 @@ self-updates.
 
 - 2.0.0 has no macOS installers (the macOS build failed). Fixed in 2.1.0.
 
-[Unreleased]: https://github.com/thirawat27/CHAMP/compare/v2.4.1...HEAD
+[Unreleased]: https://github.com/thirawat27/CHAMP/compare/v2.4.2...HEAD
+[2.4.2]: https://github.com/thirawat27/CHAMP/compare/v2.4.1...v2.4.2
 [2.4.1]: https://github.com/thirawat27/CHAMP/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/thirawat27/CHAMP/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/thirawat27/CHAMP/compare/v2.2.1...v2.3.0
