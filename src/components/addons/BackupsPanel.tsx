@@ -29,7 +29,7 @@ interface BackupsPanelProps {
  * Database backups: dump one or every database of the running engine,
  * restore a dump (after an inline confirmation), and the automatic schedule.
  */
-export function BackupsPanel({ openFolder }: BackupsPanelProps) {
+export function BackupsPanel({ openFolder }: Readonly<BackupsPanelProps>) {
   const { t, language } = useTranslation();
   const [overview, setOverview] = useState<BackupsOverview | null>(null);
   const [database, setDatabase] = useState(ALL);

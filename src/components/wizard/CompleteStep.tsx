@@ -6,7 +6,7 @@ interface CompleteStepProps {
   onContinue: () => void;
 }
 
-export function CompleteStep({ installed, onContinue }: CompleteStepProps) {
+export function CompleteStep({ installed, onContinue }: Readonly<CompleteStepProps>) {
   const { t } = useTranslation();
 
   return (

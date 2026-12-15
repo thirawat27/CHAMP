@@ -7,7 +7,7 @@ interface DependenciesStepProps {
   onRetry: () => void;
 }
 
-export function DependenciesStep({ result, onBack, onRetry }: DependenciesStepProps) {
+export function DependenciesStep({ result, onBack, onRetry }: Readonly<DependenciesStepProps>) {
   const { t } = useTranslation();
 
   return (

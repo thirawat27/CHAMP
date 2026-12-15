@@ -3,13 +3,14 @@ import { useEscape } from "../hooks/useEscape";
 import { useTranslation } from "../stores/preferencesStore";
 import { AudioManager } from "../utils/audioManager";
 import { shortcutKeys } from "../utils/shortcuts";
+import { ModalBackdrop } from "./ModalBackdrop";
 
 interface HelpModalProps {
   onClose: () => void;
   onOpenGuide: () => void;
 }
 
-export function HelpModal({ onClose, onOpenGuide }: HelpModalProps) {
+export function HelpModal({ onClose, onOpenGuide }: Readonly<HelpModalProps>) {
   const { t } = useTranslation();
 
   useEscape(() => {
@@ -53,10 +54,10 @@ export function HelpModal({ onClose, onOpenGuide }: HelpModalProps) {
   ];
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay">
+      <ModalBackdrop onClose={onClose} />
       <div
         className="modal-content help-modal"
-        onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="help-title"

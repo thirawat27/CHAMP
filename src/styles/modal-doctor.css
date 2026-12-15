@@ -11,6 +11,17 @@
   animation: fade-in 0.2s var(--ease);
 }
 
+/* Fills the overlay behind the window (also used by the Settings drawer). */
+.modal-dismiss {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
+}
+
 .modal-content {
   width: min(580px, 100%);
   max-height: min(760px, 92vh);

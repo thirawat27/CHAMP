@@ -17,7 +17,11 @@ interface AddonsSectionProps {
  * change is saved at once by its own command, so Save and Cancel of the
  * drawer do not apply to it.
  */
-export function AddonsSection({ controller, openExternal, onOpenWindow }: AddonsSectionProps) {
+export function AddonsSection({
+  controller,
+  openExternal,
+  onOpenWindow,
+}: Readonly<AddonsSectionProps>) {
   const { t } = useTranslation();
   const { addons, loaded, error, clearError } = controller;
   const ordered = orderAddons(addons);

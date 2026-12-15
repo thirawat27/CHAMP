@@ -6,7 +6,15 @@ export interface SetupStepInfo {
   copy: string;
 }
 
-export function SetupRail({ steps, current }: { steps: SetupStepInfo[]; current: number }) {
+function stepState(number: number, current: number): string {
+  if (number === current) return "active";
+  return number < current ? "done" : "";
+}
+
+export function SetupRail({
+  steps,
+  current,
+}: Readonly<{ steps: SetupStepInfo[]; current: number }>) {
   const { t } = useTranslation();
 
   return (
@@ -19,9 +27,8 @@ export function SetupRail({ steps, current }: { steps: SetupStepInfo[]; current:
       <div className="setup-steps">
         {steps.map((step, index) => {
           const number = index + 1;
-          const stateClass = current === number ? "active" : current > number ? "done" : "";
           return (
-            <div key={step.title} className={`setup-step ${stateClass}`}>
+            <div key={step.title} className={`setup-step ${stepState(number, current)}`}>
               <span className="setup-step-index">{number}</span>
               <span>
                 <span className="setup-step-title">{step.title}</span>

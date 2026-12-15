@@ -32,7 +32,7 @@ export function TitleBar({
   onOpenGuide,
   onOpenHelp,
   onOpenSettings,
-}: TitleBarProps) {
+}: Readonly<TitleBarProps>) {
   const { t } = useTranslation();
 
   return (

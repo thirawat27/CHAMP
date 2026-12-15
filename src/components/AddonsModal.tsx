@@ -24,6 +24,7 @@ import {
 import { ReactNode, useState } from "react";
 import { AddonsController } from "../hooks/useAddons";
 import { useEscape } from "../hooks/useEscape";
+import { Translations } from "../i18n/translations";
 import { useTranslation } from "../stores/preferencesStore";
 import { AddonStatus, BuiltinAddonKind, orderAddons, parseAddonPort } from "../types/addons";
 import { ServiceState } from "../types/services";
@@ -34,6 +35,7 @@ import { QuickAppPanel } from "./addons/QuickAppPanel";
 import { EnvProfilesPanel } from "./addons/EnvProfilesPanel";
 import { WorkersPanel } from "./addons/WorkersPanel";
 import { SoundButton } from "./SoundButton";
+import { ModalBackdrop } from "./ModalBackdrop";
 
 const ADDON_ICONS: Record<BuiltinAddonKind, ReactNode> = {
   redis: <Database size={17} />,
@@ -90,7 +92,7 @@ export function AddonsModal({
   openFolder,
   initialTab,
   initialProject,
-}: AddonsModalProps) {
+}: Readonly<AddonsModalProps>) {
   const { t } = useTranslation();
   const { addons, loaded, error, clearError, busyKind, saveCustom } = controller;
   const [tab, setTab] = useState<AddonsTab>(() => initialTab ?? loadTab());
@@ -123,10 +125,10 @@ export function AddonsModal({
   ];
 
   return (
-    <div className="modal-overlay" onClick={close}>
+    <div className="modal-overlay">
+      <ModalBackdrop onClose={close} />
       <div
         className="modal-content addons-modal"
-        onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="addons-title"
@@ -278,6 +280,36 @@ function stateLabel(state: ServiceState, t: ReturnType<typeof useTranslation>["t
   }
 }
 
+/** One short hint at most, so cards stay the same height. */
+function addonHint(addon: AddonStatus, t: Translations): ReactNode {
+  if (!addon.installed && !addon.downloadable && addon.install_hint) {
+    return (
+      <>
+        {t.addonSystemInstallHint} <code>{addon.install_hint}</code>
+      </>
+    );
+  }
+  if (addon.custom) {
+    const command = addon.definition?.command;
+    return command === undefined ? null : <code title={command}>{command}</code>;
+  }
+  if (addon.enabled && addon.kind === "rustfs") return t.addonRustfsHint;
+  if (addon.enabled && addon.kind === "mailpit") return t.addonMailHint;
+  return null;
+}
+
+/** The installed version, or where a copy CHAMP did not install comes from. */
+function addonSource(addon: AddonStatus, t: Translations): string {
+  if (addon.installed_version) return ` · ${addon.installed_version}`;
+  if (addon.source === "system") return ` · ${t.addonSystemSource}`;
+  return "";
+}
+
+function addonStateLabel(addon: AddonStatus, t: Translations): string {
+  if (addon.installed) return stateLabel(addon.state, t);
+  return addon.custom ? t.addonCustomMissing : t.addonNotInstalled;
+}
+
 interface AddonRowProps {
   addon: AddonStatus;
   controller: AddonsController;
@@ -285,7 +317,7 @@ interface AddonRowProps {
 }
 
 /** One add-on as a compact card (window grid and Settings list). */
-export function AddonRow({ addon, controller, openExternal }: AddonRowProps) {
+export function AddonRow({ addon, controller, openExternal }: Readonly<AddonRowProps>) {
   const { t } = useTranslation();
   const {
     busyKind,
@@ -312,19 +344,7 @@ export function AddonRow({ addon, controller, openExternal }: AddonRowProps) {
   const openKey =
     builtin && builtin in OPEN_KEYS ? OPEN_KEYS[builtin as keyof typeof OPEN_KEYS] : null;
   const showInstall = addon.downloadable && (!addon.installed_version || addon.update_available);
-  // One short hint at most, so cards stay the same height.
-  const hint =
-    !addon.installed && !addon.downloadable && addon.install_hint ? (
-      <>
-        {t.addonSystemInstallHint} <code>{addon.install_hint}</code>
-      </>
-    ) : addon.custom && addon.definition ? (
-      <code title={addon.definition.command}>{addon.definition.command}</code>
-    ) : builtin === "rustfs" && addon.enabled ? (
-      t.addonRustfsHint
-    ) : isMailpit && addon.enabled ? (
-      t.addonMailHint
-    ) : null;
+  const hint = addonHint(addon, t);
 
   if (editing && addon.definition) {
     return (
@@ -355,19 +375,11 @@ export function AddonRow({ addon, controller, openExternal }: AddonRowProps) {
           <strong>{addon.name}</strong>
           <small title={purpose}>
             {purpose}
-            {addon.installed_version
-              ? ` · ${addon.installed_version}`
-              : addon.source === "system"
-                ? ` · ${t.addonSystemSource}`
-                : ""}
+            {addonSource(addon, t)}
           </small>
         </div>
         <span className={`addon-state ${addon.installed ? addon.state : "missing"}`}>
-          {addon.installed
-            ? stateLabel(addon.state, t)
-            : addon.custom
-              ? t.addonCustomMissing
-              : t.addonNotInstalled}
+          {addonStateLabel(addon, t)}
         </span>
       </div>
 
@@ -500,7 +512,7 @@ interface PortInputProps {
 }
 
 /** Saves on blur or Enter; an invalid value is shown and never sent. */
-function PortInput({ id, label, value, disabled, onCommit }: PortInputProps) {
+function PortInput({ id, label, value, disabled, onCommit }: Readonly<PortInputProps>) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? String(value);

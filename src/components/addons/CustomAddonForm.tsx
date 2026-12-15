@@ -12,7 +12,12 @@ interface CustomAddonFormProps {
 }
 
 /** Register a service the user runs from their own binary. */
-export function CustomAddonForm({ initial, busy, onSave, onCancel }: CustomAddonFormProps) {
+export function CustomAddonForm({
+  initial,
+  busy,
+  onSave,
+  onCancel,
+}: Readonly<CustomAddonFormProps>) {
   const { t } = useTranslation();
   const [id, setId] = useState(initial?.id ?? "");
   const [name, setName] = useState(initial?.name ?? "");

@@ -20,12 +20,12 @@ function PortInput({
   value,
   check,
   onChange,
-}: {
+}: Readonly<{
   label: string;
   value: number;
   check?: { available: boolean };
   onChange: (port: number) => void;
-}) {
+}>) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<string | null>(null);
   return (
@@ -57,11 +57,11 @@ export function PortsSection({
   settings,
   onChange,
   onError,
-}: {
+}: Readonly<{
   settings: AppSettings;
   onChange: (field: PortField, port: number) => void;
   onError: (message: string) => void;
-}) {
+}>) {
   const { t } = useTranslation();
   const [portCheck, setPortCheck] = useState<PortCheck | null>(null);
 

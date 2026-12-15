@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ArrowUpCircle, Download, FileCode2, LoaderCircle, Repeat } from "lucide-react";
 import { useState } from "react";
+import { Translations } from "../../i18n/translations";
 import { useTranslation } from "../../stores/preferencesStore";
 import { InstalledPhpVersion, PhpPackage } from "../../types/services";
 import { SoundButton } from "../SoundButton";
@@ -18,6 +19,11 @@ interface PhpSectionProps {
   onCommandStart: () => void;
 }
 
+function versionStateLabel(php: InstalledPhpVersion, t: Translations): string {
+  if (php.active) return t.active;
+  return php.installed ? t.installed : t.available;
+}
+
 export function PhpSection({
   availablePackages,
   versions,
@@ -27,7 +33,7 @@ export function PhpSection({
   onSuccess,
   onError,
   onCommandStart,
-}: PhpSectionProps) {
+}: Readonly<PhpSectionProps>) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const selected = versions.find((php) => php.id === selectedId);
@@ -46,6 +52,16 @@ export function PhpSection({
       setBusy(false);
     }
   };
+
+  let installIcon = <Download size={14} />;
+  let installLabel = t.installSelected;
+  if (busy) {
+    installIcon = <LoaderCircle size={14} className="spin-icon" />;
+    installLabel = t.working;
+  } else if (selected?.update_available) {
+    installIcon = <ArrowUpCircle size={14} />;
+    installLabel = t.phpUpdateTo.replace("{version}", selected.latest_version);
+  }
 
   return (
     <div className="settings-section">
@@ -82,8 +98,7 @@ export function PhpSection({
             >
               <strong>{php.display_name}</strong>
               <span>
-                {php.installed ? php.version : php.latest_version} ·{" "}
-                {php.active ? t.active : php.installed ? t.installed : t.available}
+                {php.installed ? php.version : php.latest_version} · {versionStateLabel(php, t)}
                 {php.eol ? " · EOL" : ""}
               </span>
               {php.update_available && (
@@ -102,18 +117,8 @@ export function PhpSection({
           }
           disabled={busy || (selected?.installed && !selected.update_available)}
         >
-          {busy ? (
-            <LoaderCircle size={14} className="spin-icon" />
-          ) : selected?.update_available ? (
-            <ArrowUpCircle size={14} />
-          ) : (
-            <Download size={14} />
-          )}
-          {busy
-            ? t.working
-            : selected?.update_available
-              ? t.phpUpdateTo.replace("{version}", selected.latest_version)
-              : t.installSelected}
+          {installIcon}
+          {installLabel}
         </SoundButton>
         <SoundButton
           className="btn-primary"

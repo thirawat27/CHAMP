@@ -39,7 +39,7 @@ export function ProjectsCard({
   openTerminal,
   onNewProject,
   onConfigure,
-}: ProjectsCardProps) {
+}: Readonly<ProjectsCardProps>) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState("");
 

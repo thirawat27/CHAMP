@@ -4,10 +4,10 @@ import { useTranslation } from "../stores/preferencesStore";
 export function DismissibleError({
   message,
   onDismiss,
-}: {
+}: Readonly<{
   message: string;
   onDismiss: () => void;
-}) {
+}>) {
   const { t } = useTranslation();
   return (
     <div className="error-box dismissible-error">

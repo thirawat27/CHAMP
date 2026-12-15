@@ -1,17 +1,45 @@
 import { Copy, ExternalLink, LoaderCircle, ShieldCheck, Square } from "lucide-react";
 import { useState } from "react";
 import { HttpsTunnelController } from "../../hooks/useHttpsTunnel";
+import { Translations } from "../../i18n/translations";
 import { useTranslation } from "../../stores/preferencesStore";
 
 const NGROK_TOKEN_URL = "https://dashboard.ngrok.com/get-started/your-authtoken";
 
+function panelState({ tunnelReady, tunnelStatus }: HttpsTunnelController): string {
+  if (tunnelReady) return "ready";
+  return tunnelStatus.running ? "running" : "";
+}
+
+/** The public URL once it works, otherwise what the tunnel is waiting for. */
+function tunnelSummary(tunnel: HttpsTunnelController, t: Translations): string | null {
+  if (tunnel.tunnelReady) return tunnel.tunnelStatus.url;
+  if (tunnel.tunnelHasPendingUrl) return t.httpsTunnelValidating;
+  if (tunnel.tunnelStatus.running) return t.httpsTunnelWaitingForDomain;
+  return t.httpsTunnelDescription;
+}
+
+function mainButtonIcon({ tunnelBusy, tunnelStatus }: HttpsTunnelController) {
+  if (tunnelBusy) return <LoaderCircle size={14} className="spin-icon" />;
+  return tunnelStatus.running ? <Square size={13} /> : <ShieldCheck size={14} />;
+}
+
+function mainButtonLabel(
+  { tunnelBusy, tunnelStatus }: HttpsTunnelController,
+  t: Translations
+): string {
+  if (tunnelBusy === "start") return t.starting;
+  if (tunnelBusy === "stop") return t.stopping;
+  return tunnelStatus.running ? t.httpsTunnelStop : t.httpsTunnelStart;
+}
+
 export function HttpsPreviewCard({
   tunnel,
   openExternal,
-}: {
+}: Readonly<{
   tunnel: HttpsTunnelController;
   openExternal: (url: string) => void;
-}) {
+}>) {
   const { t } = useTranslation();
   const {
     tunnelStatus,
@@ -58,22 +86,14 @@ export function HttpsPreviewCard({
 
   return (
     <section
-      className={`rail-card https-tunnel-panel ${tunnelReady ? "ready" : tunnelStatus.running ? "running" : ""}`}
+      className={`rail-card https-tunnel-panel ${panelState(tunnel)}`}
       data-testid="https-tunnel-panel"
     >
       <header className="rail-card-head">
         <ShieldCheck size={16} />
         <h2>{t.httpsPreview}</h2>
       </header>
-      <p className={tunnelReady ? "https-tunnel-url" : "rail-muted"}>
-        {tunnelReady
-          ? tunnelStatus.url
-          : tunnelHasPendingUrl
-            ? t.httpsTunnelValidating
-            : tunnelStatus.running
-              ? t.httpsTunnelWaitingForDomain
-              : t.httpsTunnelDescription}
-      </p>
+      <p className={tunnelReady ? "https-tunnel-url" : "rail-muted"}>{tunnelSummary(tunnel, t)}</p>
       {tunnelHasPendingUrl && (
         <small className="https-tunnel-pending-url">{tunnelStatus.url}</small>
       )}
@@ -199,20 +219,8 @@ export function HttpsPreviewCard({
           onClick={tunnelStatus.running ? stopHttpsTunnel : startHttpsTunnel}
           disabled={Boolean(tunnelBusy)}
         >
-          {tunnelBusy ? (
-            <LoaderCircle size={14} className="spin-icon" />
-          ) : tunnelStatus.running ? (
-            <Square size={13} />
-          ) : (
-            <ShieldCheck size={14} />
-          )}
-          {tunnelBusy === "start"
-            ? t.starting
-            : tunnelBusy === "stop"
-              ? t.stopping
-              : tunnelStatus.running
-                ? t.httpsTunnelStop
-                : t.httpsTunnelStart}
+          {mainButtonIcon(tunnel)}
+          {mainButtonLabel(tunnel, t)}
         </button>
         {tunnelStatus.authtoken_configured &&
           !tunnelStatus.running &&

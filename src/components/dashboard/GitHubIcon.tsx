@@ -1,4 +1,4 @@
-export function GitHubIcon({ size = 16 }: { size?: number }) {
+export function GitHubIcon({ size = 16 }: Readonly<{ size?: number }>) {
   return (
     <svg
       aria-hidden="true"

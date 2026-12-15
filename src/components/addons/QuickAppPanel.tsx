@@ -38,7 +38,7 @@ interface QuickAppPanelProps {
  * Quick app: a new project folder from a template (blank, a framework
  * skeleton through Composer, or WordPress), optionally with its database.
  */
-export function QuickAppPanel({ openExternal, openFolder }: QuickAppPanelProps) {
+export function QuickAppPanel({ openExternal, openFolder }: Readonly<QuickAppPanelProps>) {
   const { t } = useTranslation();
   const projects = useProjects();
   const [templates, setTemplates] = useState<QuickAppTemplate[]>(FALLBACK_TEMPLATES);

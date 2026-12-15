@@ -21,11 +21,11 @@ export function DatabaseSection({
   selection,
   packages,
   onChange,
-}: {
+}: Readonly<{
   selection?: PackageSelection;
   packages: PackagesConfig | null;
   onChange: (selection: PackageSelection) => void;
-}) {
+}>) {
   const { t } = useTranslation();
   const current = selection ?? EMPTY_PACKAGE_SELECTION;
   const tools = packages?.phpmyadmin ?? [];

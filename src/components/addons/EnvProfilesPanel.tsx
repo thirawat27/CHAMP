@@ -19,7 +19,7 @@ interface EnvProfilesPanelProps {
  * framework's convention. The backend builds them (the agent connector
  * reads the same profiles), so this only renders.
  */
-export function EnvProfilesPanel({ refreshKey, initialProject }: EnvProfilesPanelProps) {
+export function EnvProfilesPanel({ refreshKey, initialProject }: Readonly<EnvProfilesPanelProps>) {
   const { t } = useTranslation();
   const projects = useProjects();
   const [project, setProject] = useState(initialProject ?? "");

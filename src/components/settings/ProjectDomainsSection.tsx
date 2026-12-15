@@ -10,11 +10,11 @@ export function ProjectDomainsSection({
   enabled,
   webPort,
   onChange,
-}: {
+}: Readonly<{
   enabled: boolean;
   webPort: number;
   onChange: (enabled: boolean) => void;
-}) {
+}>) {
   const { t } = useTranslation();
   return (
     <div className="settings-section" data-testid="project-domains-section">

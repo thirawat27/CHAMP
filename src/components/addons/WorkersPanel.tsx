@@ -3,6 +3,7 @@ import { Cog, LoaderCircle, Play, Plus, Save, Square, Trash2, X } from "lucide-r
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useProjects } from "../../hooks/useProjects";
 import { useStatusPolling } from "../../hooks/useStatusPolling";
+import { Translations } from "../../i18n/translations";
 import { useTranslation } from "../../stores/preferencesStore";
 import {
   isValidAddonId,
@@ -32,6 +33,12 @@ const plain = (worker: WorkerStatus): ProjectWorker => ({
   args: worker.args,
   enabled: worker.enabled,
 });
+
+function workerStateLabel(state: ServiceState, t: Translations): string {
+  if (state === ServiceState.Running) return t.running;
+  if (state === ServiceState.Error) return t.error;
+  return t.stopped;
+}
 
 /**
  * Project background PHP commands (queue workers, schedulers). Run with
@@ -119,7 +126,7 @@ export function WorkersPanel() {
                 </small>
               </div>
               <span className={`addon-state ${worker.state}`}>
-                {running ? t.running : worker.state === ServiceState.Error ? t.error : t.stopped}
+                {workerStateLabel(worker.state, t)}
               </span>
             </div>
             {worker.error && <p className="addon-error">{worker.error}</p>}
@@ -184,7 +191,7 @@ interface WorkerFormProps {
   onCancel: () => void;
 }
 
-function WorkerForm({ projects, busy, onSave, onCancel }: WorkerFormProps) {
+function WorkerForm({ projects, busy, onSave, onCancel }: Readonly<WorkerFormProps>) {
   const { t } = useTranslation();
   const [project, setProject] = useState("");
   const [id, setId] = useState("queue");

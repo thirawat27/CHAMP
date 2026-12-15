@@ -6,6 +6,13 @@ import { DashboardNotice } from "../types/dashboard";
 import { AgentActivity, SERVICE_DISPLAY_NAMES } from "../types/services";
 import { listenIfTauri } from "../utils/tauri";
 
+/** What the agent acted on: a named target, a service, or both. */
+function activityTarget({ service, target }: AgentActivity): string | null {
+  const serviceName = service ? SERVICE_DISPLAY_NAMES[service] : null;
+  if (target && serviceName) return `${target} (${serviceName})`;
+  return target || serviceName;
+}
+
 /** Tell the user whenever an AI agent changes something through the connector. */
 export function useAgentActivityNotices(
   notify: (notice: DashboardNotice) => void,
@@ -15,12 +22,7 @@ export function useAgentActivityNotices(
     const unlisten = listenIfTauri<AgentActivity>("agent-activity", (event) => {
       const t = getTranslations();
       const activity = event.payload;
-      const service = activity.service ? SERVICE_DISPLAY_NAMES[activity.service] : null;
-      const target = activity.target
-        ? service
-          ? `${activity.target} (${service})`
-          : activity.target
-        : (service ?? t.stack);
+      const target = activityTarget(activity) ?? t.stack;
       notify({
         tone: activity.ok ? "success" : "error",
         title: t.agentActivityTitle,

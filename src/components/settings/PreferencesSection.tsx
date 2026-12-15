@@ -6,10 +6,10 @@ import { AudioManager } from "../../utils/audioManager";
 export function PreferencesSection({
   autoStart,
   onAutoStartChange,
-}: {
+}: Readonly<{
   autoStart: boolean;
   onAutoStartChange: (enabled: boolean) => void;
-}) {
+}>) {
   const { t } = useTranslation();
   const soundEnabled = usePreferencesStore((state) => state.soundEnabled);
   const toggleSound = usePreferencesStore((state) => state.toggleSound);

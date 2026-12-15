@@ -32,7 +32,12 @@ function isSystemMetrics(value: unknown): value is SystemMetrics {
   );
 }
 
-export function StatusBar({ runningCount, totalCount, appPaths, ...props }: StatusBarProps) {
+export function StatusBar({
+  runningCount,
+  totalCount,
+  appPaths,
+  ...props
+}: Readonly<StatusBarProps>) {
   const { t } = useTranslation();
   const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
   const metricsInFlight = useRef(false);

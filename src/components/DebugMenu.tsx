@@ -15,10 +15,10 @@ const openBackendFolder = async (dirCommand: string, failedMessage: string) => {
 export function DebugMenu({
   onClose,
   onShowWizard,
-}: {
+}: Readonly<{
   onClose: () => void;
   onShowWizard: () => void;
-}) {
+}>) {
   const { t } = useTranslation();
 
   const resetInstallation = async () => {

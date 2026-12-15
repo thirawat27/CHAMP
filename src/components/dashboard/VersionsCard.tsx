@@ -20,7 +20,7 @@ export function VersionsCard({
   phpUpdating,
   operationBusy,
   onUpdatePhp,
-}: VersionsCardProps) {
+}: Readonly<VersionsCardProps>) {
   const { t } = useTranslation();
 
   const rows = (

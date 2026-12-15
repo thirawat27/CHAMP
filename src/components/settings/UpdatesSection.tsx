@@ -1,5 +1,6 @@
 import { ArrowUpCircle, CheckCircle2, LoaderCircle, RefreshCw } from "lucide-react";
 import packageInfo from "../../../package.json";
+import { Language, Translations } from "../../i18n/translations";
 import { useTranslation } from "../../stores/preferencesStore";
 import { useUpdateStore } from "../../stores/updateStore";
 import { AudioManager } from "../../utils/audioManager";
@@ -10,20 +11,46 @@ interface UpdatesSectionProps {
   onAutoCheckChange: (enabled: boolean) => void;
 }
 
+const DATE_LOCALES: Record<Language, string> = { th: "th-TH", en: "en-US" };
+
+type UpdateState = Pick<
+  ReturnType<typeof useUpdateStore.getState>,
+  "phase" | "update" | "checkedAt"
+>;
+
+function updateSummary(
+  { phase, update, checkedAt }: UpdateState,
+  t: Translations,
+  language: Language
+): string {
+  if (phase === "available" && update) {
+    return t.updateAvailableTitle.replace("{version}", update.version);
+  }
+  if (phase === "current") return t.updateCurrent;
+  if (phase === "unpublished") return t.updateNotPublished;
+  if (!checkedAt) return t.updateNeverChecked;
+  const lastChecked = new Intl.DateTimeFormat(DATE_LOCALES[language], {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(checkedAt);
+  return t.updateLastChecked.replace("{time}", lastChecked);
+}
+
+function checkIcon(phase: UpdateState["phase"]) {
+  if (phase === "checking") return <LoaderCircle size={14} className="spin-icon" />;
+  if (phase === "current") return <CheckCircle2 size={14} />;
+  return <RefreshCw size={14} />;
+}
+
 /** Current version, manual update check, and the daily auto-check toggle. */
-export function UpdatesSection({ autoCheck, onAutoCheckChange }: UpdatesSectionProps) {
+export function UpdatesSection({ autoCheck, onAutoCheckChange }: Readonly<UpdatesSectionProps>) {
   const { t, language } = useTranslation();
   const { phase, update, progress, error, checkedAt, checkNow, install, portablePackage } =
     useUpdateStore();
   const checking = phase === "checking";
   const installing = phase === "installing";
 
-  const lastChecked = checkedAt
-    ? new Intl.DateTimeFormat(language === "th" ? "th-TH" : "en-US", {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(checkedAt)
-    : null;
+  const installLabel = portablePackage ? t.updateDownloadPortable : t.updateInstall;
 
   return (
     <div className="settings-section">
@@ -34,15 +61,7 @@ export function UpdatesSection({ autoCheck, onAutoCheckChange }: UpdatesSectionP
         <div>
           <strong className="settings-value">CHAMP v{packageInfo.version}</strong>
           <p className="settings-muted">
-            {phase === "available" && update
-              ? t.updateAvailableTitle.replace("{version}", update.version)
-              : phase === "current"
-                ? t.updateCurrent
-                : phase === "unpublished"
-                  ? t.updateNotPublished
-                  : lastChecked
-                    ? t.updateLastChecked.replace("{time}", lastChecked)
-                    : t.updateNeverChecked}
+            {updateSummary({ phase, update, checkedAt }, t, language)}
           </p>
         </div>
         {phase === "available" || installing ? (
@@ -52,10 +71,8 @@ export function UpdatesSection({ autoCheck, onAutoCheckChange }: UpdatesSectionP
                 <LoaderCircle size={14} className="spin-icon" />
                 {progress !== null ? `${progress}%` : t.working}
               </>
-            ) : portablePackage ? (
-              t.updateDownloadPortable
             ) : (
-              t.updateInstall
+              installLabel
             )}
           </SoundButton>
         ) : (
@@ -64,13 +81,7 @@ export function UpdatesSection({ autoCheck, onAutoCheckChange }: UpdatesSectionP
             onClick={() => checkNow()}
             disabled={checking}
           >
-            {checking ? (
-              <LoaderCircle size={14} className="spin-icon" />
-            ) : phase === "current" ? (
-              <CheckCircle2 size={14} />
-            ) : (
-              <RefreshCw size={14} />
-            )}
+            {checkIcon(phase)}
             {checking ? t.updateChecking : t.updateCheck}
           </SoundButton>
         )}

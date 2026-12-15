@@ -23,7 +23,7 @@ export function ConfirmStep({
   onUseExisting,
   onKeepAndInstall,
   onInstallAll,
-}: ConfirmStepProps) {
+}: Readonly<ConfirmStepProps>) {
   const { t } = useTranslation();
 
   return (

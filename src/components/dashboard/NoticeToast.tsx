@@ -6,10 +6,10 @@ import { SoundButton } from "../SoundButton";
 export function NoticeToast({
   notice,
   onDismiss,
-}: {
+}: Readonly<{
   notice: DashboardNotice;
   onDismiss: () => void;
-}) {
+}>) {
   const { t } = useTranslation();
 
   return (

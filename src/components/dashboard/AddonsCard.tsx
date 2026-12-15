@@ -15,7 +15,7 @@ interface AddonsCardProps {
  * running, so the dashboard stays as it was for stacks that do not use them;
  * setup lives in the Add-on services window.
  */
-export function AddonsCard({ controller, onManage, openExternal }: AddonsCardProps) {
+export function AddonsCard({ controller, onManage, openExternal }: Readonly<AddonsCardProps>) {
   const { t } = useTranslation();
   const { addons, mailCount } = controller;
   const shown = addons.filter(

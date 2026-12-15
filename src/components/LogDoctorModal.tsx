@@ -31,6 +31,7 @@ import {
   ServiceState,
   ServiceType,
 } from "../types/services";
+import { ModalBackdrop } from "./ModalBackdrop";
 
 interface LogDoctorModalProps {
   initialService: ServiceType;
@@ -80,7 +81,7 @@ export function LogDoctorModal({
   onClose,
   onOpenSettings,
   onStartPhp,
-}: LogDoctorModalProps) {
+}: Readonly<LogDoctorModalProps>) {
   const { t, language } = useTranslation();
   const model = useLogDoctorModel();
   const [service, setService] = useState<ServiceType>(initialService);
@@ -162,11 +163,20 @@ export function LogDoctorModal({
   const modelReady = Boolean(model.status?.installed);
   const downloading = model.progress !== null;
 
+  let aiStatus = t.logDoctorAiOff;
+  if (modelReady) {
+    aiStatus = t.logDoctorAiReady
+      .replace("{name}", model.status?.model_name ?? "")
+      .replace("{params}", model.status?.parameters ?? "");
+  } else if (downloading) {
+    aiStatus = t.logDoctorDownloading.replace("{percent}", String(model.progress ?? 0));
+  }
+
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay">
+      <ModalBackdrop onClose={onClose} />
       <section
         className="modal-content log-doctor-modal"
-        onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="log-doctor-title"
@@ -207,15 +217,7 @@ export function LogDoctorModal({
 
           <div className={`log-doctor-ai ${modelReady ? "ready" : ""}`}>
             <BrainCircuit size={16} />
-            <span>
-              {modelReady
-                ? t.logDoctorAiReady
-                    .replace("{name}", model.status?.model_name ?? "")
-                    .replace("{params}", model.status?.parameters ?? "")
-                : downloading
-                  ? t.logDoctorDownloading.replace("{percent}", String(model.progress ?? 0))
-                  : t.logDoctorAiOff}
-            </span>
+            <span>{aiStatus}</span>
             {!modelReady && model.status && (
               <button
                 type="button"
@@ -237,11 +239,12 @@ export function LogDoctorModal({
           {model.error && <div className="error-box error-box-text">{model.error}</div>}
           {error && <div className="error-box error-box-text">{error}</div>}
 
-          {loading ? (
+          {loading && (
             <div className="empty-state">
               <LoaderCircle size={18} className="spin-icon" /> {t.logDoctorReading}
             </div>
-          ) : diagnosis && diagnosis.matches.length > 0 ? (
+          )}
+          {!loading && diagnosis && diagnosis.matches.length > 0 && (
             <div className="log-doctor-matches">
               {diagnosis.matches.map((match, index) => (
                 <article
@@ -279,14 +282,15 @@ export function LogDoctorModal({
                 </article>
               ))}
             </div>
-          ) : diagnosis ? (
+          )}
+          {!loading && diagnosis && diagnosis.matches.length === 0 && (
             <div className="log-doctor-empty">
               <strong>
                 {diagnosis.excerpt.length > 0 ? t.logDoctorNoMatch : t.logDoctorNoLogs}
               </strong>
               {diagnosis.excerpt.length > 0 && <p>{t.logDoctorNoMatchHint}</p>}
             </div>
-          ) : null}
+          )}
 
           {diagnosis && diagnosis.excerpt.length > 0 && (
             <details className="log-doctor-excerpt">

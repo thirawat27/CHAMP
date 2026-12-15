@@ -35,14 +35,14 @@ function LabeledSelect({
   note,
   onChange,
   children,
-}: {
+}: Readonly<{
   label: string;
   value: string;
   testId?: string;
   note?: string;
   onChange: (value: string) => void;
   children: ReactNode;
-}) {
+}>) {
   return (
     <label className="labeled-select">
       <span>{label}</span>
@@ -66,7 +66,7 @@ export function PackageSelector({
   platformKey,
   loadFailed,
   onSelectionChange,
-}: PackageSelectorProps) {
+}: Readonly<PackageSelectorProps>) {
   const { t } = useTranslation();
 
   if (!packages) {

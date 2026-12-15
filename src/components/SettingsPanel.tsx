@@ -41,6 +41,7 @@ import { ProjectDomainsSection } from "./settings/ProjectDomainsSection";
 import { UpdatesSection } from "./settings/UpdatesSection";
 import { SoundButton } from "./SoundButton";
 import { componentLabel } from "../utils/downloadProgress";
+import { ModalBackdrop } from "./ModalBackdrop";
 
 export type SettingsSectionId =
   "general" | "ports" | "php" | "php-extensions" | "database" | "addons" | "ai";
@@ -89,7 +90,7 @@ export function SettingsPanel({
   onOpenAddons,
   initialSection,
   onBusyChange,
-}: SettingsPanelProps) {
+}: Readonly<SettingsPanelProps>) {
   const { t } = useTranslation();
   const [section, setSection] = useState<SettingsSectionId>(
     () => initialSection ?? rememberedSection()
@@ -274,15 +275,17 @@ export function SettingsPanel({
     setPhpVersions(await invoke<InstalledPhpVersion[]>("get_installed_php_versions"));
   };
 
+  let saveLabel = t.save;
+  if (saving && saveProgress?.step === "downloading") {
+    saveLabel = `${t.downloading} ${componentLabel(saveProgress, t) || t.databaseTool}`;
+  } else if (saving) {
+    saveLabel = `${t.save}...`;
+  }
+
   return (
-    <div className="modal-backdrop" onClick={requestClose}>
-      <section
-        className="settings-panel"
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t.settings}
-      >
+    <div className="modal-backdrop">
+      <ModalBackdrop onClose={requestClose} />
+      <section className="settings-panel" role="dialog" aria-modal="true" aria-label={t.settings}>
         <header className="settings-header">
           <div>
             <h2>
@@ -420,11 +423,7 @@ export function SettingsPanel({
             onClick={handleSave}
             disabled={saving || loading || loadFailed}
           >
-            {saving && saveProgress?.step === "downloading"
-              ? `${t.downloading} ${componentLabel(saveProgress, t) || t.databaseTool}`
-              : saving
-                ? `${t.save}...`
-                : t.save}
+            {saveLabel}
           </SoundButton>
         </footer>
       </section>

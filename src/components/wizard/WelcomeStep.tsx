@@ -8,7 +8,12 @@ interface WelcomeStepProps {
   onOpenGuide: () => void;
 }
 
-export function WelcomeStep({ hasExisting, onUseExisting, onNext, onOpenGuide }: WelcomeStepProps) {
+export function WelcomeStep({
+  hasExisting,
+  onUseExisting,
+  onNext,
+  onOpenGuide,
+}: Readonly<WelcomeStepProps>) {
   const { t } = useTranslation();
 
   return (

@@ -255,7 +255,9 @@ export function Dashboard() {
                             },
                             switching: switchingEngine,
                             percent: switchPercent,
-                            onChange: switchEngine,
+                            onChange: (engine) => {
+                              switchEngine(engine);
+                            },
                           }
                         : undefined
                     }
@@ -269,7 +271,9 @@ export function Dashboard() {
                             },
                             switching: switchingTool,
                             percent: switchPercent,
-                            onChange: switchTool,
+                            onChange: (tool) => {
+                              switchTool(tool);
+                            },
                           }
                         : undefined
                     }

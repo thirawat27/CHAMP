@@ -39,7 +39,7 @@ export function RailShortcuts({
   onOpenDoctor,
   onOpenGuide,
   onOpenAddons,
-}: RailShortcutsProps) {
+}: Readonly<RailShortcutsProps>) {
   const { t } = useTranslation();
 
   const actions: RailAction[] = [

@@ -79,11 +79,8 @@ function OptionSwitch<T extends string>({
             data-testid={`${testIdPrefix}-${option}`}
             onClick={() => onChange(option)}
           >
-            {pending ? (
-              <LoaderCircle size={13} className="spin-icon" />
-            ) : !selected && !installed[option] ? (
-              <Download size={13} />
-            ) : null}
+            {pending && <LoaderCircle size={13} className="spin-icon" />}
+            {!pending && !selected && !installed[option] && <Download size={13} />}
             {names[option]}
             {pending && percent > 0 ? ` ${percent}%` : ""}
           </SoundButton>
@@ -140,7 +137,7 @@ export function ServiceCard({
   onRestart,
   onDiagnose,
   ...props
-}: ServiceCardProps) {
+}: Readonly<ServiceCardProps>) {
   const { t } = useTranslation();
   const address = serviceAddress(serviceType, port);
   const Icon = SERVICE_ICONS[serviceType];

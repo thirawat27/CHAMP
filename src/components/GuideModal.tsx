@@ -5,6 +5,7 @@ import { useEscape } from "../hooks/useEscape";
 import { Language } from "../i18n/translations";
 import { useTranslation } from "../stores/preferencesStore";
 import { withInlineCode } from "../utils/inlineCode";
+import { ModalBackdrop } from "./ModalBackdrop";
 
 interface GuideModalProps {
   onClose: () => void;
@@ -42,7 +43,7 @@ function sectionText(section: GuideSection, language: Language): string {
   return parts.join(" ").toLowerCase();
 }
 
-function Block({ block, language }: { block: GuideBlock; language: Language }) {
+function Block({ block, language }: Readonly<{ block: GuideBlock; language: Language }>) {
   switch (block.kind) {
     case "p":
       return <p>{withInlineCode(block.text[language])}</p>;
@@ -125,7 +126,7 @@ function Block({ block, language }: { block: GuideBlock; language: Language }) {
 }
 
 /** The full in-app user guide: contents, search, and every topic. */
-export function GuideModal({ onClose, initialSection }: GuideModalProps) {
+export function GuideModal({ onClose, initialSection }: Readonly<GuideModalProps>) {
   const { t, language } = useTranslation();
   const [query, setQuery] = useState("");
   const [activeId, setActiveId] = useState(initialSection ?? GUIDE_SECTIONS[0].id);
@@ -163,13 +164,13 @@ export function GuideModal({ onClose, initialSection }: GuideModalProps) {
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay">
+      <ModalBackdrop onClose={onClose} />
       <section
         className="guide-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="guide-title"
-        onClick={(event) => event.stopPropagation()}
         data-testid="guide"
       >
         <header className="modal-header">

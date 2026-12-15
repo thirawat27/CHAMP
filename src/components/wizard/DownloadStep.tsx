@@ -10,7 +10,7 @@ interface DownloadStepProps {
   onDismissError: () => void;
 }
 
-export function DownloadStep({ progress, error, onDismissError }: DownloadStepProps) {
+export function DownloadStep({ progress, error, onDismissError }: Readonly<DownloadStepProps>) {
   const { t } = useTranslation();
   const shownPercent = Math.max(0, Math.min(100, progress.percent));
   const indeterminate =

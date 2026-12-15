@@ -54,15 +54,22 @@ export function RequestPath({
   databaseToolName,
   onOpenWebsite,
   onOpenDatabaseTool,
-}: RequestPathProps) {
+}: Readonly<RequestPathProps>) {
   const { t } = useTranslation();
   const pathNodes = stackServiceTypes.map((serviceType) => ({
     serviceType,
     state: services[serviceType]?.state ?? ServiceState.Stopped,
     port: services[serviceType]?.port ?? DEFAULT_PORTS[serviceType],
   }));
-  const stackState = allRunning ? "running" : runningCount > 0 ? "partial" : "stopped";
-  const stackStateLabel = allRunning ? t.running : runningCount > 0 ? t.active : t.stopped;
+  let stackState = "stopped";
+  let stackStateLabel = t.stopped;
+  if (allRunning) {
+    stackState = "running";
+    stackStateLabel = t.running;
+  } else if (runningCount > 0) {
+    stackState = "partial";
+    stackStateLabel = t.active;
+  }
 
   return (
     <section className={`request-path ${stackState}`} aria-label={t.requestPath}>

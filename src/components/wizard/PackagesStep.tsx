@@ -20,7 +20,7 @@ export function PackagesStep({
   onSelectionChange,
   onBack,
   onInstall,
-}: PackagesStepProps) {
+}: Readonly<PackagesStepProps>) {
   const { t } = useTranslation();
 
   return (

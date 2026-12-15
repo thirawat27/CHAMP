@@ -14,18 +14,16 @@ export function UpdateBanner() {
 
   if ((phase !== "available" && !installing) || !update) return null;
 
+  let note = t.updateRestartNote;
+  if (installing) note = t.updateInstalling;
+  else if (portablePackage) note = t.updatePortableNote;
+
   return (
     <div className="update-banner" role="status">
       <ArrowUpCircle size={17} />
       <p>
         <strong>{t.updateAvailableTitle.replace("{version}", update.version)}</strong>
-        <span>
-          {installing
-            ? t.updateInstalling
-            : portablePackage
-              ? t.updatePortableNote
-              : t.updateRestartNote}
-        </span>
+        <span>{note}</span>
       </p>
       {installing ? (
         <span className="update-progress">

@@ -33,7 +33,7 @@ const STEP_NUMBERS: Record<WizardStep, number> = {
   complete: 5,
 };
 
-export function FirstRunWizard({ onComplete, ...props }: FirstRunWizardProps) {
+export function FirstRunWizard({ onComplete, ...props }: Readonly<FirstRunWizardProps>) {
   const { t } = useTranslation();
   const [step, setStep] = useState<WizardStep>("welcome");
   const [showGuide, setShowGuide] = useState(false);
