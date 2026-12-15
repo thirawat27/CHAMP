@@ -8,7 +8,7 @@
     <authors>thirawat27</authors>
     <owners>thirawat27</owners>
     <projectUrl>https://github.com/thirawat27/CHAMP</projectUrl>
-    <iconUrl>https://raw.githubusercontent.com/thirawat27/CHAMP/main/src-tauri/icons/128x128.png</iconUrl>
+    <iconUrl>https://cdn.jsdelivr.net/gh/thirawat27/CHAMP@main/src-tauri/icons/128x128.png</iconUrl>
     <licenseUrl>https://github.com/thirawat27/CHAMP/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <projectSourceUrl>https://github.com/thirawat27/CHAMP</projectSourceUrl>
