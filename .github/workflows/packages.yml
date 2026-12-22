@@ -66,8 +66,24 @@ jobs:
             *) echo "::error::WINGET_TOKEN needs the public_repo scope"; exit 1 ;;
           esac
           echo "run=true" >> "$GITHUB_OUTPUT"
-      - name: Open the winget-pkgs pull request
+      # The action below can only update a package winget-pkgs already has. Until
+      # Microsoft merges the first submission, skip instead of failing the release.
+      - name: Check that winget has the package
+        id: listed
         if: steps.gate.outputs.run == 'true' && inputs.channel != 'check-winget-token'
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if reply="$(gh api repos/microsoft/winget-pkgs/contents/manifests/t/thirawat27/CHAMP 2>&1)"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$reply" == *"HTTP 404"* ]]; then
+            echo "::warning::thirawat27.CHAMP is not in winget-pkgs yet: skipping winget. Run packages.yml for this version once the first submission is merged."
+          else
+            echo "::error::Could not check winget-pkgs: $reply"
+            exit 1
+          fi
+      - name: Open the winget-pkgs pull request
+        if: steps.listed.outputs.run == 'true'
         uses: vedantmgoyal9/winget-releaser@v2
         with:
           identifier: thirawat27.CHAMP
