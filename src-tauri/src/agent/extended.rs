@@ -259,7 +259,7 @@ pub(super) async fn get_project(args: &Value) -> Result<Value, String> {
         "project": info,
         "url": crate::projects::site_url(
             &name,
-            crate::process::manager::domain_web_port(web_port),
+            crate::process::manager::web_ports(web_port),
             AppSettings::load().project_domains,
         ),
         "php": { "running": php_version, "required": info.php_requirement, "satisfied": php_ok },

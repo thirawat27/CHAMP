@@ -5,6 +5,63 @@ the format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **One-click setup.** The first-run wizard installs the recommended web server,
+  PHP, database, and database manager with one button, and can start them when it
+  finishes. Choosing versions yourself is still there. On a Thai system the first
+  run is in Thai.
+- **Start the stack where you need it.** The New project tab offers a Start button
+  while the stack is stopped, and the disabled website and database buttons say
+  what to do first.
+- Database backups say when the last automatic backup failed. Before, it was only
+  in a log file.
+
+### Changed
+
+- **Only one CHAMP runs at a time.** Opening it again brings back the window that is
+  already open. A second copy used to stop the services of the first. This also
+  counts an installed and a portable copy as the same app.
+- Port fields apply when you leave the field, so typing a port no longer passes
+  through half-typed values. Error notices stay until you close them.
+- Check ports counts a port CHAMP itself is using as available.
+- Agents: `update_settings` no longer takes `https_port` and `get_settings` no
+  longer lists it. Nothing ever listened on it. Old settings files still load.
+  `update_settings` reports `restart_error` when a service did not come back.
+
+### Fixed
+
+- **Saving settings no longer undoes other changes.** Only the fields you edited
+  are written. When a service cannot start on the new settings, CHAMP says the
+  settings were saved and why the service failed.
+- **Swapping two ports works.** Both used to move to fallback ports.
+- Links open the real address when the web server runs on a fallback port, and
+  folders without a domain no longer open on port 80.
+- When PHP moves to another port, the web server follows it. Pages could answer
+  502 until the next restart.
+- PostgreSQL is reported as running only when it accepts queries, and a database
+  left on another port by a crash is no longer taken for the one on this port.
+- Switching between phpMyAdmin and Adminer no longer downloads the database engine
+  again, and an updated manager is really used.
+- A PostgreSQL restore that fails halfway leaves the old data in place. A failed
+  restore names the safety backup.
+- Stopping and quickly starting an add-on or background task no longer leaves a
+  second copy running. Updating the active PHP stops background tasks first, which
+  blocked the update on Windows.
+- PHP starts with a `php-user.ini` saved in another encoding. On macOS and Linux,
+  `memory_limit` and long `max_execution_time` values there now take effect.
+- A failed MySQL start no longer advises deleting the data folder.
+- An offline PHP feed no longer removes download addresses the catalog had.
+- `ErrorDocument 404 "text"` is treated as a message, not a file.
+- PostgreSQL archives with symlinks unpack correctly on macOS.
+- Dialogs take keyboard focus when they open and give it back when they close.
+
+### Security
+
+- `.htaccess` files saved in another encoding, and those in projects linked into
+  the projects folder, are applied. Their "Deny from all" rules were ignored.
+- Updated `serde_json` for three published advisories.
+
 ## [2.4.2] - 2026-12-15
 
 ### Added

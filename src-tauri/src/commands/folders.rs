@@ -183,11 +183,11 @@ pub async fn get_download_dir() -> Result<String, String> {
 pub fn project_infos(name: Option<&str>) -> Result<Vec<crate::projects::ProjectInfo>, String> {
     let paths = get_app_data_paths()?;
     let settings = crate::config::AppSettings::load();
-    let web_port = crate::process::manager::domain_web_port(settings.web_port);
+    let ports = crate::process::manager::web_ports(settings.web_port);
     let with_url = |mut info: crate::projects::ProjectInfo| {
         info.url = Some(crate::projects::site_url(
             &info.name,
-            web_port,
+            ports,
             settings.project_domains,
         ));
         info

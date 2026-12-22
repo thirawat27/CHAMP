@@ -135,7 +135,7 @@ realpath_cache_ttl=300
     );
     let _ini_guard = crate::php_settings::ini_lock();
     let user_ini_path = crate::php_settings::user_ini_path(&paths.config_dir);
-    let mut user_ini = crate::php_settings::read_or_create_user_ini(&user_ini_path)?;
+    let mut user_ini = crate::php_settings::read_user_ini_lossy(&user_ini_path)?;
     let mut settings = crate::config::AppSettings::load();
     let user_ini_display = user_ini_path.to_string_lossy().replace('\\', "/");
     let build = |settings: &crate::config::AppSettings, user_ini: &str| {
@@ -191,12 +191,12 @@ realpath_cache_ttl=300
                     .map(|name| format!("; extension={name} (no file for it in {ext_dir_str})")),
             );
             if !moved.is_empty() {
-                user_ini = format!(
-                    "{}\n\n; Moved here from php.ini by CHAMP, which rewrites php.ini on every start:\n{}\n",
-                    user_ini.trim_end(),
+                let added = format!(
+                    "\n\n; Moved here from php.ini by CHAMP, which rewrites php.ini on every start:\n{}\n",
                     moved.join("\n")
                 );
-                crate::php_settings::write_text(&user_ini_path, &user_ini)?;
+                crate::php_settings::append_user_ini(&user_ini_path, &added)?;
+                user_ini.push_str(&added);
             }
             content = build(&settings, &user_ini);
         }
@@ -415,14 +415,11 @@ pm.max_children = 10
 ; Worker recycling to prevent memory leaks
 pm.max_requests = 1000
 
-; Request settings for local tools and projects
-request_terminate_timeout = 300
+; No request_terminate_timeout and no php_value[memory_limit] here: both would
+; override php.ini, and with it the user's php-user.ini.
 ; Script errors follow php.ini (logs/php-errors.log, rotated by size). Keep
 ; php-fpm.log for the master only: it is truncated on every PHP start.
 php_value[session.save_path] = {logs_dir}/php-sessions
-
-; Performance tuning
-php_value[memory_limit] = 256M
 "#,
         logs_dir = paths.logs_dir.display().to_string().replace('\\', "/"),
         user = user,

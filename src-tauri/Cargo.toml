@@ -45,6 +45,7 @@ dunce = "1"
 # Already in the tree (via Tauri); used directly to check that .htaccess
 # patterns are valid RE2-style regexps (the syntax Caddy's path_regexp takes).
 regex = "1"
+tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Threading"] }

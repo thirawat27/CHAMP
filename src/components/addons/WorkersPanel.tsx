@@ -21,9 +21,16 @@ const SUGGESTED: Record<string, string> = {
   laravel: "artisan queue:work",
   symfony: "bin/console messenger:consume async",
   codeigniter: "spark tasks:work",
-  cakephp: "bin/cake queue run",
+  cakephp: "bin/cake.php queue run",
   yii: "yii queue/listen",
 };
+
+/** `queue`, `queue-2`, ...: saving under an id in use replaces that task. */
+function freeWorkerId(takenIds: string[]): string {
+  let id = "queue";
+  for (let next = 2; takenIds.includes(id); next += 1) id = `queue-${next}`;
+  return id;
+}
 
 /** The saved definition, without the status fields. */
 const plain = (worker: WorkerStatus): ProjectWorker => ({
@@ -103,6 +110,7 @@ export function WorkersPanel() {
         <WorkerForm
           projects={projects}
           busy={busy !== null}
+          takenIds={workers.map((worker) => worker.id)}
           onCancel={() => setAdding(false)}
           onSave={(worker) => run(worker.id, "save_worker", { worker })}
         />
@@ -187,14 +195,15 @@ export function WorkersPanel() {
 interface WorkerFormProps {
   projects: ProjectInfo[];
   busy: boolean;
+  takenIds: string[];
   onSave: (worker: ProjectWorker) => Promise<boolean>;
   onCancel: () => void;
 }
 
-function WorkerForm({ projects, busy, onSave, onCancel }: Readonly<WorkerFormProps>) {
+function WorkerForm({ projects, busy, takenIds, onSave, onCancel }: Readonly<WorkerFormProps>) {
   const { t } = useTranslation();
   const [project, setProject] = useState("");
-  const [id, setId] = useState("queue");
+  const [id, setId] = useState(() => freeWorkerId(takenIds));
   const [name, setName] = useState("");
   const [command, setCommand] = useState("");
   const [enabled, setEnabled] = useState(true);
@@ -208,7 +217,9 @@ function WorkerForm({ projects, busy, onSave, onCancel }: Readonly<WorkerFormPro
   };
 
   const args = splitArgs(command);
-  const valid = project !== "" && isValidAddonId(id) && name.trim() !== "" && args.length > 0;
+  const idTaken = takenIds.includes(id);
+  const valid =
+    project !== "" && isValidAddonId(id) && !idTaken && name.trim() !== "" && args.length > 0;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -236,9 +247,10 @@ function WorkerForm({ projects, busy, onSave, onCancel }: Readonly<WorkerFormPro
           <span>{t.addonCustomId}</span>
           <input
             value={id}
-            aria-invalid={!isValidAddonId(id)}
+            aria-invalid={!isValidAddonId(id) || idTaken}
             onChange={(event) => setId(event.target.value.toLowerCase())}
           />
+          {idTaken && <small className="addon-port-error">{t.addonIdTaken}</small>}
         </label>
         <label className="addon-port">
           <span>{t.addonCustomName}</span>

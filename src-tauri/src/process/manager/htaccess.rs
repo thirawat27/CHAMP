@@ -88,8 +88,11 @@ pub(super) fn site_rules_fingerprint(projects_dir: &Path) -> u64 {
 // R-10: Bound the .htaccess scan so it cannot walk forever or waste time.
 // `path.is_dir()` follows symlinks, so a symlink cycle could recurse until the
 // stack overflows; using the DirEntry's own file type avoids following the
-// entry, and skipping symlinks entirely prevents cycles. A depth cap and a
-// dependency/VCS directory skip-list keep the walk cheap on real projects.
+// entry. The one exception is a link directly in the projects folder (a
+// project kept elsewhere and linked in): Caddy serves it like any other, so
+// its deny rules must count. Links below that are not followed, so the walk
+// still ends. A depth cap and a dependency/VCS directory skip-list keep it
+// cheap on real projects.
 pub(super) const MAX_HTACCESS_DEPTH: usize = 12;
 
 pub(super) const HTACCESS_SKIP_DIRS: [&str; 6] = [
@@ -119,14 +122,19 @@ pub(super) fn collect_htaccess_files_inner(dir: &Path, files: &mut Vec<PathBuf>,
             continue;
         };
 
-        // Never follow symlinks (avoids cycles and escaping the project tree).
-        if file_type.is_symlink() {
-            continue;
-        }
-
         let name = entry.file_name();
+        let is_htaccess = name.to_string_lossy().eq_ignore_ascii_case(".htaccess");
+        let (is_dir, is_file) = if file_type.is_symlink() {
+            let target = fs::metadata(entry.path()).ok();
+            (
+                depth == 0 && target.as_ref().is_some_and(|meta| meta.is_dir()),
+                is_htaccess && target.is_some_and(|meta| meta.is_file()),
+            )
+        } else {
+            (file_type.is_dir(), file_type.is_file())
+        };
 
-        if file_type.is_dir() {
+        if is_dir {
             let skip = HTACCESS_SKIP_DIRS
                 .iter()
                 .any(|skip| name.to_string_lossy().eq_ignore_ascii_case(skip));
@@ -134,7 +142,7 @@ pub(super) fn collect_htaccess_files_inner(dir: &Path, files: &mut Vec<PathBuf>,
                 continue;
             }
             collect_htaccess_files_inner(&entry.path(), files, depth + 1);
-        } else if name.to_string_lossy().eq_ignore_ascii_case(".htaccess") {
+        } else if is_file && is_htaccess {
             files.push(entry.path());
         }
     }
@@ -148,7 +156,10 @@ pub(super) fn parse_htaccess_file(
     let relative_dir = htaccess_dir.strip_prefix(projects_dir).ok()?;
     let request_prefix = request_prefix_from_relative_path(relative_dir);
     let project_prefix = project_prefix_from_relative_path(relative_dir);
-    let content = fs::read_to_string(path).ok()?;
+    // Lossy: one comment in an old Thai or Latin code page must not drop the
+    // whole file, and with it a "Deny from all". The directives are ASCII.
+    let bytes = fs::read(path).ok()?;
+    let content = String::from_utf8_lossy(&bytes);
     // Editors on Windows may save a UTF-8 byte order mark.
     let content = content.strip_prefix('\u{FEFF}').unwrap_or(&content);
 
@@ -891,7 +902,11 @@ pub(super) fn parse_error_document_404(line: &str) -> Option<String> {
     }
 
     target = target.trim_matches(['"', '\'']).trim().to_string();
-    if target.is_empty() || target.starts_with("http://") || target.starts_with("https://") {
+    // `ErrorDocument 404 "Page not found"` is a message, not a file; mapping it
+    // to a path made every 404 look for a file with that name.
+    let is_message =
+        !target.starts_with('/') && (target.contains(char::is_whitespace) || !target.contains('.'));
+    if is_message || target.starts_with("http://") || target.starts_with("https://") {
         None
     } else {
         Some(target)

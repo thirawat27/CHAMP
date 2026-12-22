@@ -17,12 +17,12 @@
 use crate::agent::database as db;
 use crate::config::AppSettings;
 use crate::process::ServiceType;
-use crate::runtime::locator::{get_app_data_paths, locate_runtime_binaries, sibling_binary};
+use crate::runtime::locator::get_app_data_paths;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::ffi::OsString;
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,6 +41,8 @@ const COMPOSER_MAX_BYTES: u64 = 16 * 1024 * 1024;
 const WORDPRESS_MAX_BYTES: u64 = 128 * 1024 * 1024;
 /// `composer create-project` that runs longer than this is stopped.
 const COMPOSER_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+/// How long one wait for Composer output lasts before its exit is checked.
+const OUTPUT_POLL: Duration = Duration::from_millis(100);
 /// Names the path site already serves, so a project there would be hidden.
 const RESERVED_NAMES: [&str; 2] = ["phpmyadmin", "adminer"];
 
@@ -295,19 +297,6 @@ async fn ensure_composer(reporter: &Reporter) -> Result<PathBuf, String> {
     Ok(phar)
 }
 
-/// CHAMP's PHP CLI and the php.ini it should load.
-fn php_cli() -> Result<(PathBuf, Option<PathBuf>), String> {
-    let paths = locate_runtime_binaries()?;
-    let php = sibling_binary(&paths.php_cgi, "php");
-    if !php.is_file() {
-        return Err(format!(
-            "CHAMP's PHP command line was not found at {}. Install PHP in Settings first.",
-            php.display()
-        ));
-    }
-    Ok((php, paths.php_ini.is_file().then_some(paths.php_ini)))
-}
-
 /// Run `composer create-project <package> <name>` in the projects folder,
 /// streaming its output.
 fn composer_create(
@@ -318,7 +307,7 @@ fn composer_create(
     name: &str,
 ) -> Result<(), String> {
     crate::php_settings::ensure_cli_ini();
-    let (php, php_ini) = php_cli()?;
+    let (php, php_ini) = crate::php_settings::php_cli()?;
     let base = get_app_data_paths()?.base_dir;
 
     let mut args: Vec<OsString> = Vec::new();
@@ -365,11 +354,13 @@ fn composer_create(
         command.env("PHPRC", dir);
     }
     crate::process::command::hide_console(&mut command);
+    crate::process::command::own_process_group(&mut command);
 
     reporter.line(&format!("composer create-project {package} {name}"));
     let mut child = command
         .spawn()
         .map_err(|e| format!("Failed to run Composer: {e}"))?;
+    crate::process::job::bind_child_to_app_lifetime(&child);
     let (sender, receiver) = mpsc::channel::<String>();
     let mut readers = Vec::new();
     for pipe in [
@@ -387,11 +378,7 @@ fn composer_create(
     {
         let sender = sender.clone();
         readers.push(thread::spawn(move || {
-            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
-                if sender.send(line).is_err() {
-                    break;
-                }
-            }
+            crate::logs::for_each_line(pipe, |line| sender.send(line).is_ok());
         }));
     }
     drop(sender);
@@ -399,19 +386,25 @@ fn composer_create(
     let deadline = Instant::now() + COMPOSER_TIMEOUT;
     let mut last_lines: Vec<String> = Vec::new();
     let status = loop {
-        while let Ok(line) = receiver.recv_timeout(Duration::from_millis(100)) {
-            reporter.line(&line);
-            if !line.trim().is_empty() {
-                last_lines.push(line);
-                if last_lines.len() > 6 {
-                    last_lines.remove(0);
+        // One line per turn, so steady output cannot hold off the time limit.
+        match receiver.recv_timeout(OUTPUT_POLL) {
+            Ok(line) => {
+                reporter.line(&line);
+                if !line.trim().is_empty() {
+                    last_lines.push(line);
+                    if last_lines.len() > 6 {
+                        last_lines.remove(0);
+                    }
                 }
             }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            // Both pipes are closed; only the exit is left to wait for.
+            Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(OUTPUT_POLL),
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
+                crate::process::command::kill_tree(&mut child);
                 let _ = child.wait();
                 return Err(format!(
                     "Composer took longer than {} minutes and was stopped.",
@@ -780,7 +773,7 @@ async fn create(app: &AppHandle, request: QuickAppRequest) -> Result<QuickAppRes
                 }
             }
             None => notes.push(
-                "The database is not running, so no database was created. Start the stack and create it from the Project configuration tab."
+                "The database is not running, so no database was created. Start the stack and create it in the web database manager (or ask an AI agent to)."
                     .into(),
             ),
         }
@@ -792,7 +785,7 @@ async fn create(app: &AppHandle, request: QuickAppRequest) -> Result<QuickAppRes
     let settings = AppSettings::load();
     let url = crate::projects::site_url(
         &name,
-        crate::process::manager::domain_web_port(settings.web_port),
+        crate::process::manager::web_ports(settings.web_port),
         settings.project_domains,
     );
     for note in &notes {

@@ -131,7 +131,9 @@ export function RequestPath({
           className="btn-path"
           onClick={onOpenWebsite}
           disabled={!isCaddyRunning}
-          title={`${t.openWebsite} (${shortcutHint("website")})`}
+          title={
+            isCaddyRunning ? `${t.openWebsite} (${shortcutHint("website")})` : t.projectsStartFirst
+          }
         >
           <Globe size={16} /> {t.website}
         </SoundButton>
@@ -139,7 +141,11 @@ export function RequestPath({
           className="btn-path"
           onClick={onOpenDatabaseTool}
           disabled={!isCaddyRunning}
-          title={`${t.openDatabaseTool} (${shortcutHint("database")})`}
+          title={
+            isCaddyRunning
+              ? `${t.openDatabaseTool} (${shortcutHint("database")})`
+              : t.projectsStartFirst
+          }
         >
           <Database size={16} /> {databaseToolName}
         </SoundButton>

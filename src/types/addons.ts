@@ -262,6 +262,8 @@ export interface BackupsOverview {
   running: boolean;
   databases: string[];
   last_auto_ms: number | null;
+  /** What failed in the last automatic run, one line per database. */
+  last_auto_error?: string | null;
 }
 
 /** `restore_backup`. */

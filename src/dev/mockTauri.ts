@@ -229,8 +229,32 @@ const workers = [
   },
 ];
 
+// `?setup` in the URL: a new machine, to look at the first-run wizard.
+const firstRun = new URLSearchParams(window.location.search).has("setup");
+
+const catalogPackage = (id: string, version: string, display_name: string, lts = false) => ({
+  id,
+  version,
+  display_name,
+  windowsX64: "https://example.test/package.zip",
+  url: "https://example.test/package.zip",
+  eol: false,
+  lts,
+  recommended: true,
+});
+const catalog = firstRun
+  ? {
+      php: [catalogPackage("php-8.4", "8.4.14", "PHP 8.4")],
+      mysql: [catalogPackage("mysql-8.4", "8.4.7", "MySQL 8.4", true)],
+      postgresql: [catalogPackage("postgresql-17", "17.7", "PostgreSQL 17")],
+      phpmyadmin: [catalogPackage("phpmyadmin-5.2", "5.2.3", "phpMyAdmin 5.2")],
+    }
+  : { php: [], mysql: [], postgresql: [], phpmyadmin: [] };
+
 const responses: Record<string, unknown> = {
-  check_runtime_installed: true,
+  check_runtime_installed: !firstRun,
+  check_existing_components: {},
+  check_system_dependencies: { all_satisfied: true, dependencies: [], platform_notes: "" },
   get_language_settings: { language: "th", sound_enabled: false },
   get_all_statuses: services,
   get_https_tunnel_status: {
@@ -293,7 +317,7 @@ const responses: Record<string, unknown> = {
     tools: ["get_status", "get_environment", "list_projects", "list_databases"],
     message: "4 tools available",
   },
-  get_available_packages_cmd: { php: [], mysql: [], postgresql: [], phpmyadmin: [] },
+  get_available_packages_cmd: catalog,
   refresh_php_catalog: null,
   get_installed_php_versions: [
     {
@@ -311,7 +335,7 @@ const responses: Record<string, unknown> = {
     },
   ],
   get_runtime_platform: "windowsX64",
-  refresh_runtime_catalog: { php: [], mysql: [], postgresql: [], phpmyadmin: [] },
+  refresh_runtime_catalog: catalog,
   get_selected_package_ids: {
     php: "php-8.4",
     mysql: "mysql-8.4",

@@ -119,4 +119,59 @@ describe("SettingsPanel", () => {
     expect(invoke).toHaveBeenCalledWith("set_php_extension", { name: "gmp", enabled: true });
     await vi.waitFor(() => expect(gmp.checked).toBe(true));
   });
+
+  const saved = () =>
+    vi.mocked(invoke).mock.calls.find(([command]) => command === "save_settings")?.[1] as {
+      settings: typeof settings;
+    };
+  const answer = (replies: Record<string, () => unknown>) => {
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) =>
+      command in replies ? replies[command]() : base(command, args as never)
+    );
+  };
+
+  it("keeps changes made elsewhere while the panel was open", async () => {
+    let stored: object = settings;
+    answer({ get_settings: () => stored });
+    render(<SettingsPanel onClose={vi.fn()} initialSection="ports" />);
+    const web = await screen.findByDisplayValue("8080");
+
+    // The dashboard or an agent switches the engine and turns auto start on.
+    stored = {
+      ...settings,
+      auto_start_services: true,
+      package_selection: { ...settings.package_selection, database_engine: "postgresql" },
+    };
+    fireEvent.change(web, { target: { value: "8090" } });
+    fireEvent.blur(web);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() => expect(saved()).toBeDefined());
+    expect(saved().settings).toMatchObject({
+      web_port: 8090,
+      auto_start_services: true,
+      package_selection: { database_engine: "postgresql" },
+    });
+  });
+
+  it("does not keep part of a port that was erased", async () => {
+    render(<SettingsPanel onClose={vi.fn()} initialSection="ports" />);
+    const web = await screen.findByDisplayValue("8080");
+    for (const value of ["808", "80", "8", ""]) fireEvent.change(web, { target: { value } });
+    fireEvent.blur(web);
+    expect(web).toHaveValue(8080);
+  });
+
+  it("says the settings were saved when only the restart failed", async () => {
+    answer({ save_settings: () => "port 8080 is busy" });
+    const onClose = vi.fn();
+    const onSettingsChanged = vi.fn();
+    render(<SettingsPanel onClose={onClose} onSettingsChanged={onSettingsChanged} />);
+    await screen.findByTestId("project-domains-section");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/Settings were saved, but.*port 8080 is busy/)).toBeVisible();
+    expect(onSettingsChanged).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

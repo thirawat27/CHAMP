@@ -42,7 +42,12 @@ import { ServiceCard } from "./ServiceCard";
 import { SettingsPanel, SettingsSectionId } from "./SettingsPanel";
 import { StatusBar } from "./StatusBar";
 
-export function Dashboard() {
+interface DashboardProps {
+  /** Start the stack once when the dashboard opens (chosen in the setup wizard). */
+  startOnOpen?: boolean;
+}
+
+export function Dashboard({ startOnOpen = false }: Readonly<DashboardProps>) {
   const { t } = useTranslation();
   const [showSettings, setShowSettings] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId | undefined>();
@@ -129,6 +134,13 @@ export function Dashboard() {
     [startStackCommand, resetTunnel, refreshAddons]
   );
 
+  const startPending = useRef(startOnOpen);
+  useEffect(() => {
+    if (!startPending.current) return;
+    startPending.current = false;
+    void runStackCommand("start_all_services");
+  }, [runStackCommand]);
+
   // Long operations share one lock: starting PHP while an update replaces its
   // files, or switching engines mid-start, would race in the backend.
   const operationBusy =
@@ -170,6 +182,7 @@ export function Dashboard() {
   useDashboardShortcuts({
     operationBusy,
     anyModalOpen: showSettings || showHelp || showGuide || showAddons || doctorService !== null,
+    settingsOpen: showSettings,
     allRunning,
     runningCount,
     isCaddyRunning,
@@ -380,6 +393,10 @@ export function Dashboard() {
           }}
           openExternal={openExternal}
           openFolder={openFolder}
+          stackRunning={allRunning}
+          onStartStack={
+            operationBusy ? undefined : () => void runStackCommand("start_all_services")
+          }
           initialTab={addonsTarget.tab}
           initialProject={addonsTarget.project}
         />

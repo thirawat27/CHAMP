@@ -143,7 +143,7 @@ pub(crate) async fn stop_tunnel_and_services(
 ) -> Result<Result<(), String>, String> {
     let result = run_with_manager(app, |manager| {
         let _ = crate::tunnel::stop_https_tunnel();
-        manager.stop_all()
+        manager.stop_stack()
     })
     .await;
     crate::addons::stop_all().await;

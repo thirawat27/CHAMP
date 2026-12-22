@@ -87,18 +87,6 @@ pub(crate) fn validate(worker: &ProjectWorker, projects_dir: &Path) -> Result<Pa
     Ok(project_dir)
 }
 
-fn php_cli() -> Result<(PathBuf, Option<PathBuf>), String> {
-    let paths = crate::runtime::locator::locate_runtime_binaries()?;
-    let php = crate::runtime::locator::sibling_binary(&paths.php_cgi, "php");
-    if !php.is_file() {
-        return Err(format!(
-            "CHAMP's PHP command line was not found at {}. Reinstall PHP in Settings.",
-            php.display()
-        ));
-    }
-    Ok((php, paths.php_ini.is_file().then_some(paths.php_ini)))
-}
-
 fn command_line(worker: &ProjectWorker) -> String {
     std::iter::once("php".to_string())
         .chain(worker.args.iter().cloned())
@@ -139,7 +127,7 @@ pub fn start_blocking(id: &str) -> Result<(), String> {
         .ok_or_else(|| format!("Unknown background task `{id}`."))?;
     let plan = (|| {
         let project_dir = validate(&worker, &paths.projects_dir)?;
-        let (php, php_ini) = php_cli()?;
+        let (php, php_ini) = crate::php_settings::php_cli()?;
         let mut args: Vec<OsString> = Vec::new();
         if let Some(ini) = php_ini {
             args.push("-c".into());
@@ -171,6 +159,18 @@ pub fn start_blocking(id: &str) -> Result<(), String> {
 
 pub fn stop_blocking(id: &str) -> Result<(), String> {
     runtime::stop(&runtime_key(id))
+}
+
+/// Stop the running workers and return their ids, for replacing the PHP files
+/// they run from (Windows refuses while a `php.exe` in there is open).
+pub(crate) fn pause_running_blocking() -> Vec<String> {
+    AppSettings::load()
+        .workers
+        .into_iter()
+        .map(|worker| worker.id)
+        .filter(|id| runtime::snapshot(&runtime_key(id)).0.is_running())
+        .filter(|id| stop_blocking(id).is_ok())
+        .collect()
 }
 
 /// Start the workers marked to start with the stack.

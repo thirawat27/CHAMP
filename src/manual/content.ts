@@ -70,20 +70,20 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         kind: "steps",
         items: [
           l(
-            "เปิด CHAMP ครั้งแรก จะเจอหน้าตั้งค่า (Setup wizard) กด เริ่มต้นใช้งาน",
-            "Open CHAMP. The setup wizard appears; choose Get started."
+            "เปิด CHAMP ครั้งแรก จะเจอหน้าตั้งค่า (Setup wizard) กด ติดตั้งชุดแนะนำ เพื่อติดตั้งทุกอย่างในคลิกเดียว หรือกด เลือกเวอร์ชันเอง",
+            "Open CHAMP. The setup wizard appears; Install recommended sets everything up in one click, or press Choose versions."
           ),
           l(
-            "เลือกเวอร์ชัน PHP, ฐานข้อมูล (MySQL หรือ PostgreSQL ทำหน้าที่เดียวกัน เลือกได้ตัวเดียว) พร้อมเวอร์ชัน และตัวจัดการเว็บ (phpMyAdmin ใช้ได้กับ MySQL เท่านั้น ส่วน Adminer ใช้ได้ทั้งสองแบบ) CHAMP ตรวจเวอร์ชันจากต้นทางทุกครั้งก่อนติดตั้ง ค่าเริ่มต้นของ MySQL คือสาย LTS ล่าสุด ส่วน PHP และ PostgreSQL คือสายใหม่ล่าสุดที่ออกรุ่นแก้บัคแล้วอย่างน้อยหนึ่งครั้ง (สายที่เพิ่งออกเป็น .0 ยังเลือกเองได้)",
-            "Pick a PHP version, a database (MySQL or PostgreSQL fill the same role; choose one) and its version, and a web manager (phpMyAdmin works with MySQL only; Adminer works with both). CHAMP checks upstream before every install. The MySQL default is the newest LTS line; PHP and PostgreSQL default to the newest line that has had at least one patch release (a brand-new .0 line can still be picked by hand)."
+            "ถ้าเลือกเอง: เลือกเวอร์ชัน PHP, ฐานข้อมูล (MySQL หรือ PostgreSQL ทำหน้าที่เดียวกัน เลือกได้ตัวเดียว) พร้อมเวอร์ชัน และตัวจัดการเว็บ (phpMyAdmin ใช้ได้กับ MySQL เท่านั้น ส่วน Adminer ใช้ได้ทั้งสองแบบ) CHAMP ตรวจเวอร์ชันจากต้นทางทุกครั้งก่อนติดตั้ง ค่าเริ่มต้นของ MySQL คือสาย LTS ล่าสุด ส่วน PHP และ PostgreSQL คือสายใหม่ล่าสุดที่ออกรุ่นแก้บัคแล้วอย่างน้อยหนึ่งครั้ง (สายที่เพิ่งออกเป็น .0 ยังเลือกเองได้)",
+            "When choosing yourself, pick a PHP version, a database (MySQL or PostgreSQL fill the same role; choose one) and its version, and a web manager (phpMyAdmin works with MySQL only; Adminer works with both). CHAMP checks upstream before every install. The MySQL default is the newest LTS line; PHP and PostgreSQL default to the newest line that has had at least one patch release (a brand-new .0 line can still be picked by hand)."
           ),
           l(
             "CHAMP ตรวจ library ที่ระบบต้องมี (สำคัญบน Linux) แล้วดาวน์โหลดทุกส่วนพร้อมกัน",
             "CHAMP checks required system libraries (mainly on Linux), then downloads every component in parallel."
           ),
           l(
-            "เสร็จแล้วกด ไปที่หน้าหลัก แล้วกด เริ่ม (Ctrl+S) เพื่อเปิดทั้ง stack",
-            "When it finishes, open the dashboard and press Start (Ctrl+S) to run the whole stack."
+            "เสร็จแล้วกด เริ่มใช้งานเลย เพื่อเปิดทั้ง stack ทันที หรือไปที่แดชบอร์ดแล้วกด เริ่ม (Ctrl+S) เมื่อพร้อม",
+            "When it finishes, press Start now to run the whole stack, or continue to the dashboard and press Start (Ctrl+S) when you are ready."
           ),
           l(
             "เปิด http://localhost:8080 ในเบราว์เซอร์ จะเห็นหน้าเริ่มต้นของ CHAMP ที่บอกที่อยู่โฟลเดอร์ projects และลิงก์ไปเว็บไซต์ที่มีอยู่",
@@ -168,8 +168,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
             "If a port is busy, CHAMP picks the next free one automatically and tells you the new port (also written to logs/port-fallback.log)."
           ),
           l(
-            "การปิดหน้าต่างไม่ได้หยุดบริการ CHAMP ยังอยู่ที่ถาดระบบ ถ้าจะปิดจริงให้เลือก Quit CHAMP จากไอคอนถาดระบบ",
-            "Closing the window keeps services running in the system tray. Choose Quit CHAMP from the tray icon to stop everything."
+            "การปิดหน้าต่างไม่ได้หยุดบริการ CHAMP ยังอยู่ที่ถาดระบบ ถ้าจะปิดจริงให้เลือก Quit CHAMP จากไอคอนถาดระบบ เปิด CHAMP ซ้ำจะกลับมาที่หน้าต่างเดิม ไม่เปิดตัวที่สอง (รวมถึงรุ่นพกพา)",
+            "Closing the window keeps services running in the system tray. Choose Quit CHAMP from the tray icon to stop everything. Opening CHAMP again brings this window back instead of starting a second copy (a portable copy counts too)."
           ),
           l(
             "เปิด เริ่มบริการอัตโนมัติ ใน Settings ถ้าต้องการให้ stack ทำงานทันทีที่เปิด CHAMP",
@@ -598,15 +598,15 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: "p",
         text: l(
-          "โปรเจกต์ใหม่ (Quick app): ตั้งชื่อ (ตัวพิมพ์เล็ก ตัวเลข หรือ -) แล้วเลือกแม่แบบ: Blank, Laravel, Symfony, CodeIgniter 4, CakePHP, Slim, WordPress หรือแพ็กเกจ Composer ที่พิมพ์เอง (vendor/package) แม่แบบเฟรมเวิร์กใช้ `composer create-project` ครั้งแรก CHAMP ดาวน์โหลด Composer และตรวจ SHA-256 ให้ หลังจากนั้นพิมพ์ `composer` ในเทอร์มินัลของ CHAMP (`Ctrl T`) ได้ WordPress ดาวน์โหลดรุ่นล่าสุดจาก wordpress.org และตรวจ SHA-1 ที่ WordPress ประกาศไว้ ถ้าติ๊ก สร้างฐานข้อมูล และฐานข้อมูลกำลังทำงาน CHAMP จะสร้างฐานข้อมูลชื่อเดียวกัน (ขีด - เปลี่ยนเป็น _) และใส่ค่าลง `.env` ของ Laravel หรือ `wp-config.php` ของ WordPress ให้ ความคืบหน้าแสดงในหน้าต่างและเก็บที่ `logs/quick-app.log`",
-          "New project (Quick app): type a name (lowercase letters, digits, or -) and pick a template: Blank, Laravel, Symfony, CodeIgniter 4, CakePHP, Slim, WordPress, or any Composer package you type (vendor/package). Framework templates use `composer create-project`; the first one downloads Composer and checks its SHA-256, and after that `composer` works in CHAMP's terminal (`Ctrl T`). WordPress downloads the latest release from wordpress.org and checks the SHA-1 WordPress publishes. With Create a database ticked and the database running, CHAMP creates a database with the same name (- becomes _) and writes it into Laravel's `.env` or WordPress's `wp-config.php`. Progress shows in the window and is kept in `logs/quick-app.log`."
+          "โปรเจกต์ใหม่ (Quick app): ตั้งชื่อ (ตัวพิมพ์เล็ก ตัวเลข หรือ -) แล้วเลือกแม่แบบ: Blank, Laravel, Symfony, CodeIgniter 4, CakePHP, Slim, WordPress หรือแพ็กเกจ Composer ที่พิมพ์เอง (vendor/package) แม่แบบเฟรมเวิร์กใช้ `composer create-project` ครั้งแรก CHAMP ดาวน์โหลด Composer และตรวจ SHA-256 ให้ หลังจากนั้นพิมพ์ `composer` ในเทอร์มินัลของ CHAMP (`Ctrl T`) ได้ WordPress ดาวน์โหลดรุ่นล่าสุดจาก wordpress.org และตรวจ SHA-1 ที่ WordPress ประกาศไว้ ถ้าติ๊ก สร้างฐานข้อมูล และฐานข้อมูลกำลังทำงาน CHAMP จะสร้างฐานข้อมูลชื่อเดียวกัน (ขีด - เปลี่ยนเป็น _) และใส่ค่าลง `.env` ของ Laravel หรือ `wp-config.php` ของ WordPress ให้ ความคืบหน้าแสดงในหน้าต่างและเก็บที่ `logs/quick-app.log` ถ้า stack ยังไม่ทำงาน แท็บนี้มีปุ่มเริ่มให้กดได้เลย",
+          "New project (Quick app): type a name (lowercase letters, digits, or -) and pick a template: Blank, Laravel, Symfony, CodeIgniter 4, CakePHP, Slim, WordPress, or any Composer package you type (vendor/package). Framework templates use `composer create-project`; the first one downloads Composer and checks its SHA-256, and after that `composer` works in CHAMP's terminal (`Ctrl T`). WordPress downloads the latest release from wordpress.org and checks the SHA-1 WordPress publishes. With Create a database ticked and the database running, CHAMP creates a database with the same name (- becomes _) and writes it into Laravel's `.env` or WordPress's `wp-config.php`. Progress shows in the window and is kept in `logs/quick-app.log`. When the stack is stopped, this tab has a button to start it."
         ),
       },
       {
         kind: "p",
         text: l(
-          "สำรองฐานข้อมูล: เลือกฐานข้อมูลหนึ่งหรือ ทุกฐานข้อมูล แล้วกด สำรองตอนนี้ CHAMP ใช้ `mysqldump` / `pg_dump` ที่มากับฐานข้อมูลเขียนไฟล์ `.sql` ลงโฟลเดอร์ `backups` ในโฟลเดอร์ข้อมูลของ CHAMP เปิด สำรองอัตโนมัติ เพื่อสำรองทุกฐานข้อมูลตามรอบชั่วโมงที่ตั้งไว้ขณะฐานข้อมูลทำงาน ไฟล์อัตโนมัติอยู่ใน `backups/auto` และเก็บไว้เฉพาะไฟล์ล่าสุดตามจำนวนที่ตั้ง ไฟล์ที่สำรองเองไม่ถูกลบอัตโนมัติ log อยู่ที่ `logs/database-backup.log`",
-          "Database backups: pick one database or All databases and press Back up now. CHAMP writes a `.sql` file with the `mysqldump` / `pg_dump` that ship with the database into the `backups` folder in CHAMP's data folder. Turn on Automatic backups to dump every database on the hour interval you set while the database runs; those files go to `backups/auto` and only the newest ones (the number you set) are kept. Backups you make yourself are never deleted automatically. The log is `logs/database-backup.log`."
+          "สำรองฐานข้อมูล: เลือกฐานข้อมูลหนึ่งหรือ ทุกฐานข้อมูล แล้วกด สำรองตอนนี้ CHAMP ใช้ `mysqldump` / `pg_dump` ที่มากับฐานข้อมูลเขียนไฟล์ `.sql` ลงโฟลเดอร์ `backups` ในโฟลเดอร์ข้อมูลของ CHAMP เปิด สำรองอัตโนมัติ เพื่อสำรองทุกฐานข้อมูลตามรอบชั่วโมงที่ตั้งไว้ขณะฐานข้อมูลทำงาน ไฟล์อัตโนมัติอยู่ใน `backups/auto` และเก็บไว้เฉพาะไฟล์ล่าสุดตามจำนวนที่ตั้ง ไฟล์ที่สำรองเองไม่ถูกลบอัตโนมัติ log อยู่ที่ `logs/database-backup.log` ถ้าการสำรองอัตโนมัติครั้งล่าสุดล้มเหลว แท็บนี้จะบอกไว้",
+          "Database backups: pick one database or All databases and press Back up now. CHAMP writes a `.sql` file with the `mysqldump` / `pg_dump` that ship with the database into the `backups` folder in CHAMP's data folder. Turn on Automatic backups to dump every database on the hour interval you set while the database runs; those files go to `backups/auto` and only the newest ones (the number you set) are kept. If the last automatic run failed for a database, this tab says so. Backups you make yourself are never deleted automatically. The log is `logs/database-backup.log`."
         ),
       },
       {
@@ -875,8 +875,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         kind: "list",
         items: [
           l(
-            "พอร์ต: เปลี่ยนพอร์ตของแต่ละบริการ กด ตรวจสอบพอร์ต เพื่อดูว่าว่างไหม พอร์ตต้องไม่ซ้ำกัน (ปุ่ม เปิด Settings ใน Log Doctor พามาที่หมวดนี้เลย)",
-            "Ports: change each service's port and use Check ports to see which are free. Ports must be unique. (Open Settings in Log Doctor lands here.)"
+            "พอร์ต: เปลี่ยนพอร์ตของแต่ละบริการ กด ตรวจสอบพอร์ต เพื่อดูว่าว่างไหม (พอร์ตที่ CHAMP เองใช้อยู่นับว่าใช้ได้) พอร์ตต้องไม่ซ้ำกัน (ปุ่ม เปิด Settings ใน Log Doctor พามาที่หมวดนี้เลย)",
+            "Ports: change each service's port and use Check ports to see which are free (a port CHAMP itself is using counts as available). Ports must be unique. (Open Settings in Log Doctor lands here.)"
           ),
           l(
             "เวอร์ชัน PHP และเครื่องมือฐานข้อมูล: ดูหัวข้อ PHP และ ฐานข้อมูล",
@@ -904,8 +904,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         kind: "tip",
         text: l(
-          "การเปลี่ยนในหน้า Settings จะมีผลเมื่อกด บันทึก ถ้า stack ทำงานอยู่ CHAMP จะรีสตาร์ทให้ด้วยพอร์ตใหม่",
-          "Settings changes apply when you press Save. If the stack is running, CHAMP restarts it on the new ports."
+          "การเปลี่ยนในหน้า Settings จะมีผลเมื่อกด บันทึก ถ้า stack ทำงานอยู่ CHAMP จะรีสตาร์ทให้ด้วยพอร์ตใหม่ ถ้าบันทึกแล้วแต่บริการเปิดไม่ขึ้น หน้าต่างจะยังเปิดอยู่และบอกสาเหตุ",
+          "Settings changes apply when you press Save. If the stack is running, CHAMP restarts it on the new ports. When the settings were saved but a service did not start again, the window stays open and says why."
         ),
       },
     ],

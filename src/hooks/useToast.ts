@@ -11,8 +11,9 @@ interface ToastController {
 /**
  * Owns the single toast notice state shared across the dashboard.
  *
- * Only one notice is visible at a time. Non-`info` notices auto-dismiss;
- * `info` (pending) notices persist until replaced or dismissed.
+ * Only one notice is visible at a time. Success notices auto-dismiss. `info`
+ * (pending) and `error` notices persist until replaced or dismissed: an error
+ * can carry log lines that take longer than a few seconds to read.
  */
 export function useToast(): ToastController {
   const [notice, setNotice] = useState<DashboardNotice | null>(null);
@@ -26,7 +27,7 @@ export function useToast(): ToastController {
   }, []);
 
   useEffect(() => {
-    if (!notice || notice.tone === "info") return undefined;
+    if (!notice || notice.tone !== "success") return undefined;
 
     const timeout = window.setTimeout(() => {
       setNotice(null);

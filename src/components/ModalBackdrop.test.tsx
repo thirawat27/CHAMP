@@ -72,4 +72,14 @@ describe("modal backdrop", () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it.each(MODALS)("moves focus into %s and back when it closes", (_name, modal) => {
+    const opener = document.body.appendChild(document.createElement("button"));
+    opener.focus();
+    const { unmount } = render(modal(vi.fn()));
+    expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
+    unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
 });

@@ -69,6 +69,12 @@ function rememberedSection(): SettingsSectionId {
   return "general";
 }
 
+/** `target` with every field that differs between `before` and `after` applied. */
+function applyChanges<T extends object>(target: T, before: T, after: T): T {
+  const changed = (Object.keys(after) as (keyof T)[]).filter((key) => after[key] !== before[key]);
+  return changed.reduce((merged, key) => ({ ...merged, [key]: after[key] }), target);
+}
+
 interface SettingsPanelProps {
   onClose: () => void;
   onSettingsChanged?: () => void;
@@ -125,6 +131,8 @@ export function SettingsPanel({
     auto_start_services: false,
     package_selection: EMPTY_PACKAGE_SELECTION,
   });
+  // The form as it was loaded, to tell the user's edits from everything else.
+  const loadedSettings = useRef<AppSettings>(settings);
   const [packages, setPackages] = useState<PackagesConfig | null>(null);
   const [runtimePlatformKey, setRuntimePlatformKey] = useState("");
   const [phpVersions, setPhpVersions] = useState<InstalledPhpVersion[]>([]);
@@ -180,11 +188,12 @@ export function SettingsPanel({
         availablePackages,
         platformKey
       );
-      setSettings({
+      loadedSettings.current = {
         ...loaded,
         auto_start_services: loaded.auto_start_services ?? false,
         package_selection: normalizedPackageSelection,
-      });
+      };
+      setSettings(loadedSettings.current);
       setPackages(availablePackages);
       setRuntimePlatformKey(platformKey);
       setPhpVersions(installedPhp);
@@ -226,25 +235,35 @@ export function SettingsPanel({
     setMessage(null);
   };
 
+  /**
+   * The settings on disk plus this form's edits. An agent or the dashboard can
+   * switch the engine, the database tool, or PHP while the panel is open;
+   * saving the loaded copy would switch it back.
+   */
+  const settingsToSave = async (): Promise<AppSettings> => {
+    const before = loadedSettings.current;
+    const stored = await invoke<AppSettings>("get_settings");
+    const selection = applyChanges(
+      { ...EMPTY_PACKAGE_SELECTION, ...stored.package_selection },
+      before.package_selection ?? EMPTY_PACKAGE_SELECTION,
+      settings.package_selection ?? EMPTY_PACKAGE_SELECTION
+    );
+    // The PHP dropdown also browses versions for Install. Only an installed
+    // version the user picked can become active.
+    const pickedPhp = phpVersions.find((php) => php.id === selectedPhpId);
+    if (pickedPhp?.installed && selectedPhpId !== before.package_selection?.php) {
+      selection.php = selectedPhpId;
+    }
+    return { ...applyChanges(stored, before, settings), package_selection: selection };
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setSaveProgress(null);
     clearResult();
 
-    // The PHP dropdown also browses versions for Install. Only an installed
-    // version can become active; otherwise keep the one in use.
-    const selectedPhp = phpVersions.find((php) => php.id === selectedPhpId);
-    const activePhpId =
-      phpVersions.find((php) => php.active)?.id ?? settings.package_selection?.php ?? "";
-    const toSave: AppSettings = {
-      ...settings,
-      package_selection: {
-        ...(settings.package_selection ?? EMPTY_PACKAGE_SELECTION),
-        php: selectedPhp?.installed ? selectedPhpId : activePhpId,
-      },
-    };
-
     try {
+      const toSave = await settingsToSave();
       // Validate before saving so duplicate/invalid ports are blocked up front
       // instead of silently persisting and later surfacing as fallback-port behavior.
       try {
@@ -257,9 +276,14 @@ export function SettingsPanel({
         return;
       }
 
-      await invoke("save_settings", { settings: toSave });
-      setMessage(t.settingsSaved);
+      const restartError = await invoke<string | null>("save_settings", { settings: toSave });
       onSettingsChanged?.();
+      if (restartError) {
+        setError(`${t.settingsSavedRestartFailed}: ${restartError}`);
+        await loadSettings();
+        return;
+      }
+      setMessage(t.settingsSaved);
       if (mounted.current) {
         closeTimer.current = window.setTimeout(onClose, SETTINGS_CLOSE_DELAY_MS);
       }

@@ -17,7 +17,6 @@ fn an_empty_object_is_all_defaults() {
     let settings = parse("{}").unwrap();
     let defaults = AppSettings::default();
     assert_eq!(settings.web_port, defaults.web_port);
-    assert_eq!(settings.https_port, defaults.https_port);
     assert_eq!(settings.agent_connector_port, defaults.agent_connector_port);
     assert!(settings.project_domains);
     assert!(settings.sound_enabled);
@@ -150,14 +149,13 @@ fn the_highest_port_is_valid() {
 
 #[test]
 fn every_core_port_of_zero_is_rejected_once() {
-    for field in 0..5 {
+    for field in 0..4 {
         let mut settings = AppSettings::default();
         match field {
             0 => settings.web_port = 0,
             1 => settings.php_port = 0,
             2 => settings.mysql_port = 0,
-            3 => settings.postgresql_port = 0,
-            _ => settings.https_port = 0,
+            _ => settings.postgresql_port = 0,
         }
         let error = settings.check().unwrap_err();
         assert!(error.contains("greater than 0"), "{field}: {error}");
@@ -175,16 +173,11 @@ fn every_core_port_of_zero_is_rejected_once() {
 }
 
 #[test]
-fn https_and_web_on_the_same_port_are_rejected() {
-    let settings = AppSettings {
-        https_port: 8080,
-        ..Default::default()
-    };
-    let error = settings.check().unwrap_err();
-    assert!(
-        error.contains("HTTP/Web") && error.contains("HTTPS"),
-        "{error}"
-    );
+fn a_settings_file_with_the_removed_https_port_still_loads() {
+    // Nothing ever listened on it, yet it blocked other services from 8443.
+    let settings = parse(r#"{ "https_port": 8443, "web_port": 8443 }"#).unwrap();
+    assert_eq!(settings.web_port, 8443);
+    assert!(settings.check().is_ok());
 }
 
 #[test]

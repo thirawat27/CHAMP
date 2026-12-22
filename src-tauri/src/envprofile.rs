@@ -542,7 +542,12 @@ pub fn profiles_for_project(project: Option<&str>) -> Result<EnvProfilesReply, S
             let info = crate::projects::detect(name)?;
             let url = crate::projects::site_url(
                 name,
-                crate::process::manager::domain_web_port(web_port),
+                // The configured web port, not a temporary fallback: this goes
+                // into the project's own config file.
+                crate::projects::WebPorts {
+                    path: web_port,
+                    domain: crate::process::manager::domain_web_port(web_port),
+                },
                 settings.project_domains,
             );
             (

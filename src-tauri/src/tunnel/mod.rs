@@ -2,7 +2,7 @@ use crate::runtime::locator::get_app_data_paths;
 use install::{ensure_ngrok_installed, runtime_ngrok_paths};
 use serde::Serialize;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -463,11 +463,11 @@ where
     R: std::io::Read + Send + 'static,
 {
     std::thread::spawn(move || {
-        let reader = BufReader::new(reader);
-        for line in reader.lines().map_while(Result::ok) {
+        crate::logs::for_each_line(reader, |line| {
             crate::logs::append_line(&log_path, &line);
             record_tunnel_output(&line);
-        }
+            true
+        });
     });
 }
 

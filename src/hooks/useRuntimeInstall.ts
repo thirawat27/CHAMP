@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WIZARD_COMPONENT_COUNT } from "../constants";
 import {
   DependencyCheckResult,
@@ -79,6 +79,13 @@ export function useRuntimeInstall(
     };
   }, [setStep]);
 
+  const findExisting = async (): Promise<ExistingComponent[]> => {
+    const existing = await invoke<Record<string, string>>("check_existing_components");
+    const components = selectedComponents(packageSelection, existing);
+    setExistingComponents(components);
+    return components;
+  };
+
   const proceedWithDownload = async (skipList: string[]) => {
     setError(null);
     setStep("download");
@@ -96,12 +103,17 @@ export function useRuntimeInstall(
       setStep("complete");
     } catch (err) {
       console.error("Download error:", err);
+      // Some components may have been installed before the failure; the review
+      // offers to keep them.
+      await findExisting().catch((checkError) =>
+        console.error("Failed to check existing components:", checkError)
+      );
       setError(String(err));
       setStep("confirm");
     }
   };
 
-  const startDownload = async () => {
+  const checkAndDownload = async () => {
     setError(null);
 
     // First, check system dependencies
@@ -118,24 +130,39 @@ export function useRuntimeInstall(
       // Continue anyway if dependency check fails
     }
 
-    // Then, check for existing components
+    // Then, ask before replacing components that are already installed
     try {
-      const existing = await invoke<Record<string, string>>("check_existing_components");
-      setExistingComponents(selectedComponents(packageSelection, existing));
-      setStep("confirm");
-      return;
+      const components = await findExisting();
+      if (components.some((component) => component.isExisting)) {
+        setStep("confirm");
+        return;
+      }
     } catch (err) {
       console.error("Failed to check existing components:", err);
     }
 
     // No existing components, proceed with download
-    proceedWithDownload([]);
+    await proceedWithDownload([]);
   };
 
-  const installAll = () => proceedWithDownload([]);
+  // The step only changes after the checks answer, so the button can be clicked
+  // twice; a second install would redo the first one.
+  const running = useRef(false);
+  const once = (task: () => Promise<void>) => async () => {
+    if (running.current) return;
+    running.current = true;
+    try {
+      await task();
+    } finally {
+      running.current = false;
+    }
+  };
 
-  const keepExistingAndInstall = () =>
-    proceedWithDownload(existingComponents.filter((c) => c.isExisting).map((c) => c.name));
+  const startDownload = once(checkAndDownload);
+  const installAll = once(() => proceedWithDownload([]));
+  const keepExistingAndInstall = once(() =>
+    proceedWithDownload(existingComponents.filter((c) => c.isExisting).map((c) => c.name))
+  );
 
   const cancelReview = () => {
     setStep("packages");

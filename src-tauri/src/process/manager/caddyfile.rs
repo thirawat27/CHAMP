@@ -36,7 +36,7 @@ pub(super) const DOMAIN_TRY_FILES: &str =
 pub(super) const PUBLIC_ROOT_INDEXES: [&str; 2] = ["index.php", "index.html"];
 
 /// Whether the domain of the project in `project_dir` serves its `public/`.
-pub(super) fn serves_public(project_dir: &Path) -> bool {
+pub(crate) fn serves_public(project_dir: &Path) -> bool {
     let public = project_dir.join(crate::projects::PUBLIC_DIR);
     PUBLIC_ROOT_INDEXES
         .iter()

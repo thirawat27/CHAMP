@@ -19,7 +19,7 @@ use crate::logs::append_line as append_log_line;
 use crate::runtime::locator::RuntimePaths;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 
 /// Start MySQL/MariaDB database server
@@ -103,29 +103,15 @@ pub(super) fn start_mysql(
     let user_created_flag = paths.mysql_data_dir.join(".user_127_0_0_1_created");
     let needs_init_file = !user_created_flag.exists();
 
-    let init_file_path = if needs_init_file {
-        // Create init file to add root@127.0.0.1 user. The name is unique per start
-        // so the cleanup of an earlier start can never delete this one's file.
-        remove_stale_mysql_init_files(&paths.logs_dir);
-        let init_file = paths.logs_dir.join(format!(
-            "{}{}.sql",
-            MYSQL_INIT_FILE_PREFIX,
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|elapsed| elapsed.as_nanos())
-                .unwrap_or(0)
-        ));
-        fs::write(
-            &init_file,
-            "CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY '';\n\
-            GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION;\n\
-            FLUSH PRIVILEGES;\n",
-        )
-        .map_err(|e| format!("Failed to create init file: {}", e))?;
-        Some(init_file)
-    } else {
-        None
-    };
+    let init_file_path = needs_init_file
+        .then(|| write_mysql_init_file(&paths.logs_dir))
+        .transpose()?;
+
+    // Best effort: without the record a later start only checks less.
+    let _ = fs::write(
+        paths.mysql_data_dir.join(MYSQL_PORT_FILE),
+        service_process.port.to_string(),
+    );
 
     // Open log file with retry logic
     let log_path = paths.logs_dir.join("mysql.log");
@@ -156,50 +142,23 @@ pub(super) fn start_mysql(
                 let _ = fs::remove_file(&init_file);
             }
 
-            // Enhanced error message with troubleshooting tips
-            let mut error_msg =
-                format_process_exit_error("MySQL exited immediately", status, Some(&log_path));
-
-            // Add troubleshooting suggestions
-            error_msg.push_str("\n\n=== Troubleshooting Tips ===");
-            error_msg.push_str("\n1. Check if port ");
-            error_msg.push_str(&service_process.port.to_string());
-            error_msg.push_str(" is already in use by another application");
-            error_msg.push_str("\n2. Verify data directory permissions at: ");
-            error_msg.push_str(&paths.mysql_data_dir.display().to_string());
-            error_msg.push_str("\n3. Try stopping all services and restarting CHAMP");
-            error_msg.push_str(
-                "\n4. If the problem persists, you may need to reinitialize the database:",
-            );
-            error_msg.push_str("\n   - Stop CHAMP completely");
-            error_msg.push_str("\n   - Delete the MySQL data directory");
-            error_msg.push_str("\n   - Restart CHAMP to reinitialize");
-
-            Err(error_msg)
+            Err(immediate_exit_message(
+                status,
+                &log_path,
+                service_process.port,
+                &paths.mysql_data_dir,
+            ))
         }
         Ok(None) => {
-            if needs_init_file {
-                let marker_path = user_created_flag.clone();
-                let init_cleanup_path = init_file_path.clone();
-                let mysql_port = service_process.port;
-                let mysql_client = crate::runtime::locator::sibling_binary(&paths.mysql, "mysql");
-                std::thread::spawn(move || {
-                    for _ in 0..MYSQL_INIT_MAX_RETRIES {
-                        if mysql_root_tcp_login_works(&mysql_client, mysql_port) {
-                            let _ = fs::write(marker_path, "done");
-                            if let Some(init_file) = init_cleanup_path {
-                                let _ = fs::remove_file(init_file);
-                            }
-                            return;
-                        }
-                        std::thread::sleep(mysql_init_check_delay());
-                    }
-                    // Not confirmed yet. A slow mysqld may still have to read the
-                    // file, and aborts if it is gone; the next start removes it.
-                });
+            if let Some(init_file) = init_file_path {
+                confirm_root_user_in_background(
+                    paths,
+                    service_process.port,
+                    user_created_flag,
+                    init_file,
+                );
             }
-            attach_started_process(service_process, child, log_path.clone(), "MySQL")?;
-            Ok(())
+            attach_started_process(service_process, child, log_path, "MySQL")
         }
         Err(e) => {
             if let Some(init_file) = init_file_path {
@@ -210,7 +169,72 @@ pub(super) fn start_mysql(
     }
 }
 
+/// The init file that adds `root@127.0.0.1` on the first start. The name is
+/// unique per start, so the cleanup of an earlier start never deletes this one.
+fn write_mysql_init_file(logs_dir: &Path) -> Result<PathBuf, String> {
+    remove_stale_mysql_init_files(logs_dir);
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    let init_file = logs_dir.join(format!("{MYSQL_INIT_FILE_PREFIX}{unique}.sql"));
+    fs::write(
+        &init_file,
+        "CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY '';\n\
+        GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION;\n\
+        FLUSH PRIVILEGES;\n",
+    )
+    .map_err(|e| format!("Failed to create init file: {}", e))?;
+    Ok(init_file)
+}
+
+/// Once `root@127.0.0.1` can log in, record it and remove the init file.
+fn confirm_root_user_in_background(
+    paths: &RuntimePaths,
+    port: u16,
+    created_flag: PathBuf,
+    init_file: PathBuf,
+) {
+    let mysql_client = crate::runtime::locator::sibling_binary(&paths.mysql, "mysql");
+    thread::spawn(move || {
+        for _ in 0..MYSQL_INIT_MAX_RETRIES {
+            if mysql_root_tcp_login_works(&mysql_client, port) {
+                let _ = fs::write(created_flag, "done");
+                let _ = fs::remove_file(init_file);
+                return;
+            }
+            thread::sleep(mysql_init_check_delay());
+        }
+        // Not confirmed yet. A slow mysqld may still have to read the file, and
+        // aborts if it is gone; the next start removes it.
+    });
+}
+
+/// Never suggest deleting the data directory: it holds the user's databases.
+pub(super) fn immediate_exit_message(
+    status: ExitStatus,
+    log_path: &Path,
+    port: u16,
+    data_dir: &Path,
+) -> String {
+    format!(
+        "{}\n\n=== Troubleshooting Tips ===\n\
+        1. Check if port {port} is already in use by another application\n\
+        2. Verify data directory permissions at: {data_dir}\n\
+        3. Try stopping all services and restarting CHAMP\n\
+        4. If the problem persists, start with a new, empty database folder:\n   \
+        - Stop CHAMP completely\n   \
+        - Rename that data directory. Do not delete it: it holds your databases\n   \
+        - Start CHAMP again, then restore your databases from Database backups",
+        format_process_exit_error("MySQL exited immediately", status, Some(log_path)),
+        data_dir = data_dir.display(),
+    )
+}
+
 pub(super) fn find_running_mysql_pid(paths: &RuntimePaths, port: u16) -> Option<u32> {
+    if !mysql_serves_port(paths, port) {
+        return None;
+    }
     // The pid file alone is not proof: after a crash its PID can be reused by
     // an unrelated process, which adoption would later kill with its tree.
     let pid = champ_mysql_pid_for_data_dir(paths)?;
@@ -231,7 +255,22 @@ pub(super) fn champ_mysql_pid_for_data_dir(paths: &RuntimePaths) -> Option<u32> 
 }
 
 pub(super) fn mysql_port_held_by_champ(paths: &RuntimePaths, port: u16) -> bool {
-    tcp_port_accepts(port) && champ_mysql_pid_for_data_dir(paths).is_some()
+    mysql_serves_port(paths, port)
+        && tcp_port_accepts(port)
+        && champ_mysql_pid_for_data_dir(paths).is_some()
+}
+
+/// The port CHAMP last started mysqld on, which mysqld's own pid file lacks.
+const MYSQL_PORT_FILE: &str = ".champ-port";
+
+/// Whether the mysqld that owns the data directory was started on `port`, so a
+/// different program answering there is never taken for it. No record (a
+/// server started by an older CHAMP) does not decide.
+pub(super) fn mysql_serves_port(paths: &RuntimePaths, port: u16) -> bool {
+    fs::read_to_string(paths.mysql_data_dir.join(MYSQL_PORT_FILE))
+        .ok()
+        .and_then(|content| content.trim().parse::<u16>().ok())
+        .is_none_or(|recorded| recorded == port)
 }
 
 pub(super) fn stop_mysql_holding_data_dir(paths: &RuntimePaths) -> Result<(), String> {

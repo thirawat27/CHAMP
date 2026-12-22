@@ -317,6 +317,11 @@ fn id_ports(id: &AddonId, settings: &AddonSettings) -> Vec<u16> {
     }
 }
 
+/// Ports of the add-ons that are running now.
+pub fn running_ports() -> Vec<u16> {
+    runtime::running_ports()
+}
+
 /// Ports of the enabled add-ons, labeled for validation messages.
 pub fn enabled_ports(settings: &AddonSettings) -> Vec<(String, u16)> {
     let mut ports = Vec::new();

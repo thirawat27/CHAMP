@@ -3,7 +3,7 @@ import { useTranslation } from "../../stores/preferencesStore";
 
 interface CompleteStepProps {
   installed: Array<{ name: string; version: string }>;
-  onContinue: () => void;
+  onContinue: (startStack: boolean) => void;
 }
 
 export function CompleteStep({ installed, onContinue }: Readonly<CompleteStepProps>) {
@@ -24,9 +24,14 @@ export function CompleteStep({ installed, onContinue }: Readonly<CompleteStepPro
           </div>
         ))}
       </div>
-      <button onClick={onContinue} className="btn-primary setup-action">
-        {t.wizardContinueToDashboard}
-      </button>
+      <div className="setup-actions">
+        <button onClick={() => onContinue(false)} className="btn-secondary setup-action">
+          {t.wizardContinueToDashboard}
+        </button>
+        <button onClick={() => onContinue(true)} className="btn-primary setup-action">
+          {t.wizardStartAndOpen}
+        </button>
+      </div>
     </div>
   );
 }

@@ -3,19 +3,26 @@ import { invoke } from "@tauri-apps/api/core";
 import { Dashboard } from "./components/Dashboard";
 import { DebugMenu } from "./components/DebugMenu";
 import { FirstRunWizard } from "./components/FirstRunWizard";
-import { initializeLanguage, useTranslation } from "./stores/preferencesStore";
+import { adoptSystemLanguage, initializeLanguage, useTranslation } from "./stores/preferencesStore";
 import { listenIfTauri } from "./utils/tauri";
 import "./App.css";
 
 function App() {
   const { t } = useTranslation();
   const [isFirstRun, setIsFirstRun] = useState<boolean | null>(null);
+  const [startOnOpen, setStartOnOpen] = useState(false);
   const [showDebugMenu, setShowDebugMenu] = useState(false);
 
   useEffect(() => {
-    initializeLanguage();
+    const languageReady = initializeLanguage();
     invoke<boolean>("check_runtime_installed")
-      .then((installed) => setIsFirstRun(!installed))
+      .then(async (installed) => {
+        if (!installed) {
+          await languageReady;
+          adoptSystemLanguage();
+        }
+        setIsFirstRun(!installed);
+      })
       .catch((error) => {
         console.error("Failed to check runtime status:", error);
         // Default to showing wizard if check fails
@@ -79,7 +86,14 @@ function App() {
   }
 
   if (isFirstRun) {
-    return <FirstRunWizard onComplete={() => setIsFirstRun(false)} />;
+    return (
+      <FirstRunWizard
+        onComplete={(startStack) => {
+          setStartOnOpen(startStack);
+          setIsFirstRun(false);
+        }}
+      />
+    );
   }
 
   return (
@@ -90,7 +104,7 @@ function App() {
           onShowWizard={() => setIsFirstRun(true)}
         />
       )}
-      <Dashboard />
+      <Dashboard startOnOpen={startOnOpen} />
     </>
   );
 }

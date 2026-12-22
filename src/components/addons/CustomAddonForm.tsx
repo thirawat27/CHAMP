@@ -7,6 +7,8 @@ interface CustomAddonFormProps {
   /** Editing an existing add-on (its id cannot change). */
   initial?: CustomAddon;
   busy: boolean;
+  /** Ids in use: saving a new add-on under one would replace that add-on. */
+  takenIds?: string[];
   onSave: (addon: CustomAddon) => Promise<boolean>;
   onCancel: () => void;
 }
@@ -15,6 +17,7 @@ interface CustomAddonFormProps {
 export function CustomAddonForm({
   initial,
   busy,
+  takenIds = [],
   onSave,
   onCancel,
 }: Readonly<CustomAddonFormProps>) {
@@ -29,8 +32,10 @@ export function CustomAddonForm({
   const [web, setWeb] = useState(initial?.web ?? false);
 
   const parsedPort = parseAddonPort(port);
+  const idTaken = !initial && takenIds.includes(id);
   const valid =
     isValidAddonId(id) &&
+    !idTaken &&
     name.trim().length > 0 &&
     command.trim().length > 0 &&
     parsedPort !== null;
@@ -60,9 +65,10 @@ export function CustomAddonForm({
             value={id}
             disabled={Boolean(initial)}
             placeholder="valkey"
-            aria-invalid={id !== "" && !isValidAddonId(id)}
+            aria-invalid={id !== "" && (!isValidAddonId(id) || idTaken)}
             onChange={(event) => setId(event.target.value.toLowerCase())}
           />
+          {idTaken && <small className="addon-port-error">{t.addonIdTaken}</small>}
         </label>
         <label className="addon-port">
           <span>{t.addonCustomName}</span>

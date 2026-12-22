@@ -24,6 +24,8 @@ const READY_POLL: Duration = Duration::from_millis(150);
 const GRACEFUL_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const KILL_WAIT_TIMEOUT: Duration = Duration::from_secs(3);
 const PORT_RELEASE_TIMEOUT: Duration = Duration::from_secs(3);
+/// Longer than the three limits above together, the most one stop can take.
+const STOP_WAIT_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
@@ -103,9 +105,7 @@ pub(super) fn build_command(plan: &LaunchPlan) -> Command {
         .current_dir(&plan.data_dir)
         .stdin(Stdio::null());
     crate::process::command::hide_console(&mut command);
-    // Its own process group, so `kill_tree` can stop the commands it starts.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    crate::process::command::own_process_group(&mut command);
     command
 }
 
@@ -117,8 +117,25 @@ fn port_accepts(port: u16) -> bool {
     TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), CONNECT_TIMEOUT).is_ok()
 }
 
+/// Wait for a `stop` in progress: it took the process handle with it, so a
+/// start now would run beside the old process and then be marked Stopped by it.
+fn wait_for_pending_stop(id: &str, name: &str) -> Result<(), String> {
+    let deadline = Instant::now() + STOP_WAIT_TIMEOUT;
+    while lock()
+        .get(id)
+        .is_some_and(|entry| entry.state() == ServiceState::Stopping)
+    {
+        if Instant::now() >= deadline {
+            return Err(format!("{name} is still stopping. Try again in a moment."));
+        }
+        thread::sleep(READY_POLL);
+    }
+    Ok(())
+}
+
 /// Start add-on `id` and wait until every port accepts connections.
 pub(super) fn start(id: &str, plan: LaunchPlan) -> Result<(), String> {
+    wait_for_pending_stop(id, &plan.name)?;
     clear_stale_copies(id, &plan);
     let generation = {
         let mut runtime = lock();
@@ -294,31 +311,6 @@ fn request_graceful_stop(stop: Option<StopMethod>, port: Option<u16>, pid: u32) 
     }
 }
 
-/// Kill the process with everything it started. `artisan queue:listen` and
-/// similar commands run their jobs as child processes, which a kill of the
-/// parent alone leaves running until CHAMP exits. Windows: `taskkill /T`;
-/// Unix: the process group `build_command` puts each add-on in.
-fn kill_tree(child: &mut Child) {
-    let pid = child.id().to_string();
-    #[cfg(windows)]
-    let mut command = {
-        let mut command = Command::new("taskkill");
-        command.args(["/PID", &pid, "/T", "/F"]);
-        command
-    };
-    #[cfg(unix)]
-    let mut command = {
-        let mut command = Command::new("kill");
-        command.args(["-KILL", "--", &format!("-{pid}")]);
-        command
-    };
-    command.stdout(Stdio::null()).stderr(Stdio::null());
-    crate::process::command::hide_console(&mut command);
-    let _ = command.status();
-    // The direct child, in case the tree kill was not possible.
-    let _ = child.kill();
-}
-
 fn wait_for_exit(child: &mut Child, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
     loop {
@@ -340,6 +332,10 @@ pub(super) fn stop(id: &str) -> Result<(), String> {
         };
         entry.generation += 1;
         let Some(child) = entry.child.take() else {
+            if entry.state() == ServiceState::Stopping {
+                // Another stop holds the process and reports the outcome.
+                return Ok(());
+            }
             entry.state = Some(ServiceState::Stopped);
             entry.error = None;
             return Ok(());
@@ -352,7 +348,7 @@ pub(super) fn stop(id: &str) -> Result<(), String> {
     let exited = (request_graceful_stop(method, ports.first().copied(), child.id())
         && wait_for_exit(&mut child, GRACEFUL_STOP_TIMEOUT))
         || {
-            kill_tree(&mut child);
+            crate::process::command::kill_tree(&mut child);
             wait_for_exit(&mut child, KILL_WAIT_TIMEOUT)
         };
 
@@ -379,6 +375,15 @@ pub(super) fn stop(id: &str) -> Result<(), String> {
         entry.error = Some(message.clone());
         Err(message)
     }
+}
+
+/// Ports of every add-on process CHAMP is running.
+pub(super) fn running_ports() -> Vec<u16> {
+    lock()
+        .values()
+        .filter(|entry| entry.child.is_some())
+        .flat_map(|entry| entry.ports.iter().copied())
+        .collect()
 }
 
 /// Record an error for an add-on that could not even be launched.
@@ -416,4 +421,49 @@ pub(super) fn snapshot(id: &str) -> (ServiceState, Option<String>, Vec<u16>) {
     let entry = runtime.entry(id.to_string()).or_default();
     refresh_entry(entry);
     (entry.state(), entry.error.clone(), entry.ports.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Start right after a Stop used to spawn beside the process that was
+    /// still closing, and the finishing Stop then marked the new one stopped.
+    /// No real process here: starting and killing them slows the timing tests.
+    #[test]
+    fn a_start_waits_for_the_stop_in_progress() {
+        let temp = tempfile::tempdir().unwrap();
+        let id = "start-during-stop";
+        let state = || lock().get(id).map(|entry| entry.state());
+        lock().entry(id.to_string()).or_default().state = Some(ServiceState::Stopping);
+        stop(id).unwrap();
+        assert_eq!(
+            state(),
+            Some(ServiceState::Stopping),
+            "a second Stop leaves the outcome to the first"
+        );
+
+        let stopped_at = thread::spawn(move || {
+            thread::sleep(READY_POLL * 2);
+            let mut runtime = lock();
+            runtime.get_mut(id).unwrap().state = Some(ServiceState::Stopped);
+            Instant::now()
+        });
+        let plan = LaunchPlan {
+            name: "Missing".into(),
+            binary: temp.path().join("missing"),
+            args: Vec::new(),
+            data_dir: temp.path().to_path_buf(),
+            log_path: temp.path().join("missing.log"),
+            ports: Vec::new(),
+            stop: StopMethod::Terminate,
+            owned_binary: false,
+            env: Vec::new(),
+        };
+        let error = start(id, plan).unwrap_err();
+        let launched_at = Instant::now();
+        assert!(error.contains("Failed to start"), "{error}");
+        assert!(launched_at >= stopped_at.join().unwrap());
+        lock().remove(id);
+    }
 }

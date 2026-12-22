@@ -175,7 +175,7 @@ export function PackageSelector({
       <div className="info-box package-selector-info">
         <p>
           <strong>{t.wizardDefault}:</strong> {selectedPhpPackage?.display_name || "PHP"},{" "}
-          {activeDatabaseName}, {postgresqlSelected ? "Adminer" : "phpMyAdmin"}
+          {activeDatabaseName}, {DATABASE_TOOL_NAMES[databaseTool]}
         </p>
         <p>
           <strong>{t.wizardNote}:</strong> {t.wizardEolNote}

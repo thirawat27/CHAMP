@@ -23,7 +23,7 @@ Each project folder is served at http://localhost:<web port>/<folder>/ and, whil
 Before configuring a project call get_project: it detects the framework (Laravel, Symfony, WordPress, CodeIgniter, CakePHP, Slim, Yii, Laminas, Drupal, plain PHP) and returns ready configuration lines in that framework's convention; get_env_profiles gives every convention. PHP already receives CHAMP_* environment variables, so plain PHP needs no .env. \
 Use create_database, list_tables, and describe_table instead of asking the user to open phpMyAdmin. Call backup_database before a risky migration; list_backups shows the dumps (only the user restores them). Mailpit catches all mail: list_mail / read_mail verify emails and give their links. \
 When something is in the error state call diagnose_service (core) or read_addon_log (add-ons) before changing anything; for port conflicts call check_ports, then update_settings or set_addon_port. \
-Everything the Settings window does is available: get_settings, update_settings (ports, startup), list_php_versions / install_php_version / switch_php_version, switch_database_engine, switch_database_tool, install_addon, set_addon_enabled, set_addon_port, set_xdebug, list_php_extensions / set_php_extension (saved per PHP version), set_php_ini (memory_limit, upload sizes, ...). Custom add-ons, background tasks, and the ngrok authtoken are defined by the user only.get_https_preview / start_https_preview give a public HTTPS URL for webhooks or phone testing. \
+Everything the Settings window does is available: get_settings, update_settings (ports, startup), list_php_versions / install_php_version / switch_php_version, switch_database_engine, switch_database_tool, install_addon, set_addon_enabled, set_addon_port, set_xdebug, list_php_extensions / set_php_extension (saved per PHP version), set_php_ini (memory_limit, upload sizes, ...). Custom add-ons, background tasks, and the ngrok authtoken are defined by the user only. get_https_preview / start_https_preview give a public HTTPS URL for webhooks or phone testing. \
 Tools that change things are missing when the user turned on read-only mode. Nothing here drops data or runs arbitrary SQL or shell commands.";
 
 pub(super) const READ_ONLY_REFUSAL: &str = "CHAMP's agent connector is in read-only mode, so this tool is disabled. Ask the user to turn off Read-only in CHAMP Settings -> AI agent connector, or ask them to do this step themselves.";
@@ -186,7 +186,7 @@ pub(super) async fn environment_json(app: &AppHandle) -> Result<Value, String> {
 pub(super) fn list_projects_json() -> Result<Value, String> {
     let paths = get_app_data_paths()?;
     let settings = AppSettings::load();
-    let web_port = settings.web_port;
+    let ports = crate::process::manager::web_ports(settings.web_port);
     let domains_enabled = settings.project_domains;
     let mut projects: Vec<(String, PathBuf)> = fs::read_dir(&paths.projects_dir)
         .map(|entries| {
@@ -209,14 +209,14 @@ pub(super) fn list_projects_json() -> Result<Value, String> {
             .map(|(name, path)| {
                 let domain_url = crate::projects::enabled_domain_url(
                     &name,
-                    crate::process::manager::domain_web_port(web_port),
+                    ports.domain,
                     domains_enabled,
                 );
                 let info = crate::projects::inspect(&path);
                 json!({
                     "name": name,
                     "path": path,
-                    "url": format!("http://localhost:{web_port}/{name}/"),
+                    "url": crate::projects::path_url(&name, ports.path),
                     // The project at the root of its own origin (served from
                     // public/ when it has one); null when the name is not a DNS label.
                     "domain_url": domain_url,

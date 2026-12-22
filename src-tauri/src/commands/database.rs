@@ -27,10 +27,10 @@ pub(super) async fn ensure_selected_database_tool_installed(
     let runtime_dir = RuntimeDownloader::new().get_runtime_dir()?;
     // The release line counts too: choosing MySQL 8.4 while 9.7 is installed
     // used to be "already installed" and never downloaded.
-    if is_database_tool_installed(&runtime_dir, tool_id)
-        && is_selected_database_installed(&runtime_dir, postgresql)
-        && installed_database_matches(&runtime_dir, selection)
-    {
+    let tool_ready = is_database_tool_installed(&runtime_dir, tool_id);
+    let engine_ready = is_selected_database_installed(&runtime_dir, postgresql)
+        && installed_database_matches(&runtime_dir, selection);
+    if tool_ready && engine_ready {
         return Ok(());
     }
 
@@ -39,16 +39,7 @@ pub(super) async fn ensure_selected_database_tool_installed(
         package.display_name
     );
 
-    // Only what the choice needs: the web stack is already there, and the
-    // engine that was not chosen stays out. The manager that was not chosen is
-    // never part of the stack, so it needs no entry; and an "adminer" entry
-    // would skip phpMyAdmin too, because the downloader names the manager
-    // component "adminer" whichever one is selected.
-    let skip_list = [
-        "caddy",
-        "php",
-        if postgresql { "mysql" } else { "postgresql" },
-    ];
+    let skip_list = components_to_skip(postgresql, tool_ready, engine_ready);
     install_downloader(selection.clone(), &skip_list)
         .await
         .download_all_with_skip(progress_emitter(app), &skip_list)
@@ -65,6 +56,27 @@ pub(super) async fn ensure_selected_database_tool_installed(
             runtime_dir.display()
         ))
     }
+}
+
+/// Components not to download: only what the choice still lacks is fetched.
+/// The web stack is already there, and the engine that was not chosen stays
+/// out. Before, switching between phpMyAdmin and Adminer (a few MB) downloaded
+/// and replaced the whole installed database engine too.
+///
+/// "adminer" skips the manager whichever one is selected, because the
+/// downloader names that component so.
+fn components_to_skip(postgresql: bool, tool_ready: bool, engine_ready: bool) -> Vec<&'static str> {
+    let mut skip = vec!["caddy", "php"];
+    if postgresql || engine_ready {
+        skip.push("mysql");
+    }
+    if !postgresql || engine_ready {
+        skip.push("postgresql");
+    }
+    if tool_ready {
+        skip.push("adminer");
+    }
+    skip
 }
 
 /// Choose which engine (`mysql` or `postgresql`) fills the stack's database role.
@@ -149,6 +161,24 @@ mod tests {
 
         fs::write(temp.path().join("postgresql_installed.txt"), "version=17").unwrap();
         assert!(is_selected_database_installed(temp.path(), true));
+    }
+
+    #[test]
+    fn only_the_missing_parts_are_downloaded() {
+        // MySQL is installed and only the manager changes.
+        assert_eq!(
+            components_to_skip(false, false, true),
+            ["caddy", "php", "mysql", "postgresql"]
+        );
+        // Moving to PostgreSQL with Adminer already there.
+        assert_eq!(
+            components_to_skip(true, true, false),
+            ["caddy", "php", "mysql", "adminer"]
+        );
+        assert_eq!(
+            components_to_skip(false, false, false),
+            ["caddy", "php", "postgresql"]
+        );
     }
 
     #[test]

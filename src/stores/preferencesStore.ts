@@ -28,6 +28,7 @@ interface LanguageState {
 }
 
 const DEFAULT_LANGUAGE: Language = "en";
+const STORAGE_KEY = "language-storage";
 
 /**
  * Store for language and sound preferences.
@@ -74,7 +75,7 @@ export const usePreferencesStore = create<LanguageState>()(
       },
     }),
     {
-      name: "language-storage",
+      name: STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
       // Persist only language + soundEnabled (not `t` or the action functions).
       partialize: (s) => ({ language: s.language, soundEnabled: s.soundEnabled }),
@@ -87,6 +88,13 @@ export const usePreferencesStore = create<LanguageState>()(
     }
   )
 );
+
+// Screen readers and the browser's font choice follow the page language.
+const applyDocumentLanguage = (language: Language) => {
+  document.documentElement.lang = language;
+};
+applyDocumentLanguage(usePreferencesStore.getState().language);
+usePreferencesStore.subscribe((state) => applyDocumentLanguage(state.language));
 
 /** Current translations for event handlers and other code outside a render. */
 export const getTranslations = (): Translations => usePreferencesStore.getState().t;
@@ -123,4 +131,16 @@ export async function initializeLanguage(): Promise<void> {
   } catch (error) {
     console.error("Failed to load language settings:", error);
   }
+}
+
+/**
+ * Start a new installation in the system's language when CHAMP has it. Call
+ * after `initializeLanguage`, and only for the first-run wizard: a language
+ * someone picked is stored, so it is never replaced.
+ */
+export function adoptSystemLanguage(): void {
+  if (localStorage.getItem(STORAGE_KEY) !== null) return;
+  const system = navigator.language.toLowerCase().split("-")[0];
+  const store = usePreferencesStore.getState();
+  if (system === "th" && store.language !== "th") store.setLanguage("th");
 }

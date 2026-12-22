@@ -226,6 +226,7 @@ export interface Translations {
   installedVersionsLabel: string;
   settingsSaved: string;
   failedToLoadSettings: string;
+  settingsSavedRestartFailed: string;
   failedToSaveSettings: string;
   phpVersionInstalled: string;
   activePhpChanged: string;
@@ -303,11 +304,13 @@ export interface Translations {
   wizardDatabaseToolReady: string;
   wizardDatabaseToolReadyCopy: string;
   wizardExistingDetected: string;
-  wizardEstimatedDownloadSize: string;
-  wizardVariesByPlatform: string;
   wizardUseExisting: string;
   wizardDownloadFresh: string;
-  wizardGetStarted: string;
+  wizardInstallRecommended: string;
+  wizardRecommendedStack: string;
+  wizardChooseMyself: string;
+  wizardRetryLoad: string;
+  wizardStartAndOpen: string;
   wizardReadUserManual: string;
   wizardPackageIntro: string;
   wizardDownloadAndInstall: string;
@@ -326,7 +329,6 @@ export interface Translations {
   wizardRuntimeInstalled: string;
   wizardReadyToStartStack: string;
   wizardContinueToDashboard: string;
-  wizardNoExistingInstallation: string;
   wizardRecommended: string;
   wizardLoadingPackages: string;
   wizardFailedToLoadPackages: string;
@@ -381,6 +383,7 @@ export interface Translations {
   addonCustomMissing: string;
   addonCustomWarning: string;
   addonCustomId: string;
+  addonIdTaken: string;
   addonCustomName: string;
   addonCustomCommand: string;
   addonCustomArgs: string;
@@ -418,6 +421,7 @@ export interface Translations {
   quickAppNameTaken: string;
   quickAppTemplate: string;
   quickAppPackage: string;
+  quickAppNeedsStack: string;
   quickAppCreateDb: string;
   quickAppComposerNote: string;
   quickAppCreate: string;
@@ -456,12 +460,12 @@ export interface Translations {
   backupDeleteWarning: string;
   backupConfirmDelete: string;
   backupOtherEngine: string;
-  backupAutoTitle: string;
   backupAutoToggle: string;
   backupInterval: string;
   backupKeep: string;
   backupLastAuto: string;
   backupNever: string;
+  backupAutoFailed: string;
   xdebugToggle: string;
   xdebugHelp: string;
   xdebugUnavailable: string;
@@ -682,7 +686,7 @@ const th: Translations = {
   stackStartingTitle: "กำลังเริ่มสแต็ก",
   stackStartingMessage: "CHAMP กำลังเริ่มสแต็กที่เลือก อาจใช้เวลาสักครู่",
   stackStartedTitle: "เริ่มสแต็กแล้ว",
-  stackStartedMessage: "คำสั่งเริ่มสแต็กทำงานเสร็จแล้ว กำลังรีเฟรชสถานะ",
+  stackStartedMessage: "เปิดเว็บไซต์ได้เลย หรือกด “โปรเจกต์ใหม่” เพื่อเริ่มงานใหม่",
   stackRestartingTitle: "กำลังรีสตาร์ทสแต็ก",
   stackRestartingMessage: "Caddy และ PHP กำลังเริ่มใหม่ ฐานข้อมูลทำงานต่อ แดชบอร์ดจะอัปเดตอัตโนมัติ",
   stackRestartedTitle: "รีสตาร์ทสแต็กแล้ว",
@@ -706,6 +710,7 @@ const th: Translations = {
   installedVersionsLabel: "เวอร์ชันที่ติดตั้ง",
   settingsSaved: "บันทึกการตั้งค่าแล้ว",
   failedToLoadSettings: "โหลดการตั้งค่าไม่สำเร็จ",
+  settingsSavedRestartFailed: "บันทึกการตั้งค่าแล้ว แต่เริ่มบริการใหม่ไม่สำเร็จ",
   failedToSaveSettings: "บันทึกการตั้งค่าไม่สำเร็จ",
   phpVersionInstalled: "ติดตั้งเวอร์ชัน PHP แล้ว",
   activePhpChanged: "เปลี่ยน PHP ที่ใช้งานอยู่แล้ว",
@@ -778,7 +783,7 @@ const th: Translations = {
   agentConnectorQwenMergeHint:
     "รวมคีย์ mcpServers นี้เข้ากับ ~/.qwen/settings.json เดิม อย่าแทนที่ทั้งไฟล์ — ใช้ได้ทั้ง Qwen Code CLI และ Desktop โดยไม่ต้องมีคำสั่ง qwen บน PATH (รีสตาร์ตแอปหลังวาง)",
   wizardWelcomeBody:
-    "CHAMP จะติดตั้ง Caddy, PHP-FPM, ฐานข้อมูลที่เลือก และ phpMyAdmin หรือ Adminer ไว้ในโปรไฟล์ผู้ใช้ เพื่อให้สแต็กทำงานได้โดยไม่ต้องเขียนไฟล์ config ลงโฟลเดอร์ระบบที่ถูกป้องกัน",
+    "CHAMP ติดตั้งทุกอย่างที่ใช้ทำเว็บ PHP ให้ในครั้งเดียว ได้แก่ เว็บเซิร์ฟเวอร์ PHP ฐานข้อมูล และหน้าจัดการฐานข้อมูล ทั้งหมดอยู่ในโฟลเดอร์ของคุณและไม่แตะไฟล์ระบบ",
   wizardUserSpaceRuntime: "รันไทม์ในพื้นที่ผู้ใช้",
   wizardUserSpaceRuntimeCopy: "ไม่ต้องใช้สิทธิ์แอดมินเพื่อเขียน config ที่สร้างขึ้น",
   wizardDevFirstPorts: "พอร์ตสำหรับนักพัฒนา",
@@ -786,11 +791,13 @@ const th: Translations = {
   wizardDatabaseToolReady: "พร้อมใช้ phpMyAdmin",
   wizardDatabaseToolReadyCopy: "เครื่องมือฐานข้อมูลเปิดที่ /phpmyadmin เป็นค่าเริ่มต้น",
   wizardExistingDetected: "พบการติดตั้งเดิม",
-  wizardEstimatedDownloadSize: "ขนาดดาวน์โหลดโดยประมาณ:",
-  wizardVariesByPlatform: "ขึ้นอยู่กับแพลตฟอร์ม",
   wizardUseExisting: "ใช้ของเดิม",
   wizardDownloadFresh: "ดาวน์โหลดใหม่",
-  wizardGetStarted: "เริ่มต้น",
+  wizardInstallRecommended: "ติดตั้งชุดแนะนำ",
+  wizardRecommendedStack: "ชุดแนะนำ:",
+  wizardChooseMyself: "เลือกเวอร์ชันเอง",
+  wizardRetryLoad: "ลองใหม่",
+  wizardStartAndOpen: "เริ่มใช้งานเลย",
   wizardReadUserManual: "อ่านคู่มือผู้ใช้",
   wizardPackageIntro: "เลือกเวอร์ชันของ PHP, เครื่องมือฐานข้อมูล และฐานข้อมูลหลักของเครื่องมือนั้น",
   wizardDownloadAndInstall: "ดาวน์โหลดและติดตั้ง",
@@ -809,7 +816,6 @@ const th: Translations = {
   wizardRuntimeInstalled: "ติดตั้งรันไทม์แล้ว",
   wizardReadyToStartStack: "CHAMP พร้อมเริ่มสแต็กเว็บในเครื่องแล้ว",
   wizardContinueToDashboard: "ไปที่แดชบอร์ด",
-  wizardNoExistingInstallation: "ไม่พบการติดตั้งเดิม โปรดดาวน์โหลดคอมโพเนนต์รันไทม์เพื่อดำเนินการต่อ",
   wizardRecommended: "แนะนำ",
   wizardLoadingPackages: "กำลังโหลดแพ็กเกจที่มี...",
   wizardFailedToLoadPackages: "ไม่สามารถโหลดแพ็กเกจที่มีได้",
@@ -869,6 +875,7 @@ const th: Translations = {
   addonCustomWarning:
     "CHAMP ไม่ได้ดาวน์โหลดหรือตรวจสอบโปรแกรมนี้ ใช้เฉพาะโปรแกรมที่คุณเชื่อถือ และตั้งให้ฟังที่ 127.0.0.1",
   addonCustomId: "รหัส (a-z, 0-9, -)",
+  addonIdTaken: "มีรหัสนี้แล้ว",
   addonCustomName: "ชื่อ",
   addonCustomCommand: "ตำแหน่งโปรแกรม (เต็ม)",
   addonCustomArgs: "อาร์กิวเมนต์",
@@ -910,6 +917,7 @@ const th: Translations = {
   quickAppNameTaken: "มีโฟลเดอร์ชื่อนี้อยู่แล้ว",
   quickAppTemplate: "แม่แบบ",
   quickAppPackage: "แพ็กเกจ Composer (vendor/package)",
+  quickAppNeedsStack: "บริการยังไม่ทำงาน เริ่มก่อนเพื่อสร้างฐานข้อมูลและเปิดเว็บใหม่ได้ทันที",
   quickAppCreateDb: "สร้างฐานข้อมูลชื่อเดียวกันและใส่ค่าการเชื่อมต่อให้",
   quickAppComposerNote:
     "แม่แบบ Composer ต้องใช้อินเทอร์เน็ต ครั้งแรก CHAMP จะดาวน์โหลด Composer และตรวจ SHA-256 ให้ หลังจากนั้นพิมพ์ composer ในเทอร์มินัลของ CHAMP ได้",
@@ -950,12 +958,12 @@ const th: Translations = {
   backupDeleteWarning: "ลบไฟล์นี้ถาวร กู้กลับไม่ได้",
   backupConfirmDelete: "ยืนยันลบ",
   backupOtherEngine: "ไฟล์นี้ทำจากฐานข้อมูลอีกชนิด สลับฐานข้อมูลใน ตั้งค่า ก่อนกู้คืน",
-  backupAutoTitle: "สำรองอัตโนมัติ",
   backupAutoToggle: "สำรองทุกฐานข้อมูลอัตโนมัติขณะที่ฐานข้อมูลทำงาน",
   backupInterval: "ทุกกี่ชั่วโมง",
   backupKeep: "เก็บไว้ต่อฐานข้อมูล",
   backupLastAuto: "ครั้งล่าสุด",
   backupNever: "ยังไม่เคย",
+  backupAutoFailed: "สำรองอัตโนมัติครั้งล่าสุดไม่สำเร็จบางส่วน",
   xdebugToggle: "เปิด Xdebug (ดีบักทีละขั้น)",
   xdebugHelp: "เชื่อมต่อเฉพาะเมื่อเรียกด้วย XDEBUG_TRIGGER หรือส่วนขยายเบราว์เซอร์ ให้ IDE ฟังที่พอร์ต {port}",
   xdebugUnavailable:
@@ -1183,7 +1191,7 @@ const en: Translations = {
   stackStartingTitle: "Starting stack",
   stackStartingMessage: "The selected CHAMP stack is starting. This can take a few seconds.",
   stackStartedTitle: "Stack started",
-  stackStartedMessage: "All stack commands finished. Statuses are refreshing now.",
+  stackStartedMessage: "Open the website, or choose “New project” to begin something new.",
   stackRestartingTitle: "Restarting stack",
   stackRestartingMessage:
     "Caddy and PHP are starting again; the database keeps running. The dashboard will update automatically.",
@@ -1208,6 +1216,7 @@ const en: Translations = {
   installedVersionsLabel: "Installed versions",
   settingsSaved: "Settings saved",
   failedToLoadSettings: "Failed to load settings",
+  settingsSavedRestartFailed: "Settings were saved, but the services could not restart",
   failedToSaveSettings: "Failed to save settings",
   phpVersionInstalled: "PHP version installed",
   activePhpChanged: "Active PHP version changed",
@@ -1282,7 +1291,7 @@ const en: Translations = {
   agentConnectorQwenMergeHint:
     "Merge this mcpServers key into your existing ~/.qwen/settings.json — do not replace the whole file. Works for Qwen Code CLI and Desktop without a qwen command on PATH; restart the app after pasting.",
   wizardWelcomeBody:
-    "CHAMP installs Caddy, PHP-FPM, the database you select, and phpMyAdmin or Adminer into your user profile so the stack can run without writing config files into protected system folders.",
+    "CHAMP installs everything a PHP website needs in one go: a web server, PHP, a database, and a page to manage it. It all stays in your own folder and leaves system files alone.",
   wizardUserSpaceRuntime: "User-space runtime",
   wizardUserSpaceRuntimeCopy: "No admin write access for generated configs.",
   wizardDevFirstPorts: "Dev-first ports",
@@ -1290,11 +1299,13 @@ const en: Translations = {
   wizardDatabaseToolReady: "phpMyAdmin ready",
   wizardDatabaseToolReadyCopy: "Database tools open at /phpmyadmin by default.",
   wizardExistingDetected: "Existing installation detected!",
-  wizardEstimatedDownloadSize: "Estimated download size:",
-  wizardVariesByPlatform: "varies by platform",
   wizardUseExisting: "Use Existing",
   wizardDownloadFresh: "Download Fresh",
-  wizardGetStarted: "Get Started",
+  wizardInstallRecommended: "Install recommended",
+  wizardRecommendedStack: "Recommended:",
+  wizardChooseMyself: "Choose versions",
+  wizardRetryLoad: "Try again",
+  wizardStartAndOpen: "Start now",
   wizardReadUserManual: "Read User Manual",
   wizardPackageIntro:
     "Select the versions of PHP, the database tool, and the primary database for that tool.",
@@ -1314,8 +1325,6 @@ const en: Translations = {
   wizardRuntimeInstalled: "Runtime installed",
   wizardReadyToStartStack: "CHAMP is ready to start the local web stack.",
   wizardContinueToDashboard: "Continue to Dashboard",
-  wizardNoExistingInstallation:
-    "No existing installation found. Please download the runtime components to continue.",
   wizardRecommended: "Recommended",
   wizardLoadingPackages: "Loading available packages...",
   wizardFailedToLoadPackages: "Failed to load available packages",
@@ -1375,6 +1384,7 @@ const en: Translations = {
   addonCustomWarning:
     "CHAMP does not download or verify this program. Use only programs you trust, and make them listen on 127.0.0.1.",
   addonCustomId: "Id (a-z, 0-9, -)",
+  addonIdTaken: "This id is already in use",
   addonCustomName: "Name",
   addonCustomCommand: "Program (full path)",
   addonCustomArgs: "Arguments",
@@ -1419,6 +1429,8 @@ const en: Translations = {
   quickAppNameTaken: "A folder with this name already exists",
   quickAppTemplate: "Template",
   quickAppPackage: "Composer package (vendor/package)",
+  quickAppNeedsStack:
+    "Services are not running. Start them first to create the database and open the new site right away.",
   quickAppCreateDb: "Also create a database with the same name and fill in the connection",
   quickAppComposerNote:
     "Composer templates need an internet connection. The first one downloads Composer and checks its SHA-256; after that, composer works in CHAMP's terminal too.",
@@ -1462,12 +1474,12 @@ const en: Translations = {
   backupConfirmDelete: "Confirm delete",
   backupOtherEngine:
     "This file was made with the other database engine. Switch the database in Settings before restoring.",
-  backupAutoTitle: "Automatic backups",
   backupAutoToggle: "Back up every database automatically while the database runs",
   backupInterval: "Every (hours)",
   backupKeep: "Keep per database",
   backupLastAuto: "Last run",
   backupNever: "Never",
+  backupAutoFailed: "The last automatic backup did not finish for every database",
   xdebugToggle: "Xdebug (step debugging)",
   xdebugHelp:
     "Connects only when a request asks (XDEBUG_TRIGGER or the browser extension). Have your IDE listen on port {port}.",

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { HTMLAttributes, useEffect, useState } from "react";
+import { HTMLAttributes, useCallback, useEffect, useState } from "react";
 import { useRuntimeInstall, WizardStep } from "../hooks/useRuntimeInstall";
 import { useTranslation } from "../stores/preferencesStore";
 import {
@@ -20,7 +20,8 @@ import { SetupRail } from "./wizard/SetupRail";
 import { WelcomeStep } from "./wizard/WelcomeStep";
 
 interface FirstRunWizardProps extends HTMLAttributes<HTMLDivElement> {
-  onComplete: () => void;
+  /** `startStack`: also start every service once the dashboard opens. */
+  onComplete: (startStack: boolean) => void;
 }
 
 /** Position in the setup rail: the install spans the download and complete steps. */
@@ -40,26 +41,28 @@ export function FirstRunWizard({ onComplete, ...props }: Readonly<FirstRunWizard
   const [packageSelection, setPackageSelection] =
     useState<PackageSelection>(EMPTY_PACKAGE_SELECTION);
   const [caddyVersion, setCaddyVersion] = useState("");
-  const [hasExistingOnWelcome, setHasExistingOnWelcome] = useState(false);
+  const [stackInstalled, setStackInstalled] = useState(false);
   const [availablePackages, setAvailablePackages] = useState<PackagesConfig | null>(null);
   const [runtimePlatformKey, setRuntimePlatformKey] = useState("");
   const [metadataFailed, setMetadataFailed] = useState(false);
   const install = useRuntimeInstall(packageSelection, setStep);
 
-  // Check for existing components when welcome step loads
+  // "Use existing" is offered only for a complete stack: with parts missing the
+  // dashboard cannot start, and this wizard comes back on the next launch.
   useEffect(() => {
-    if (step !== "welcome") return;
-    invoke<Record<string, string>>("check_existing_components")
-      .then((existing) => setHasExistingOnWelcome(Object.keys(existing).length > 0))
+    if (step !== "welcome" && step !== "confirm") return;
+    invoke<boolean>("check_runtime_installed")
+      .then((installed) => setStackInstalled(installed === true))
       .catch((err) => {
-        console.error("Failed to check existing components:", err);
-        setHasExistingOnWelcome(false);
+        console.error("Failed to check the installed runtime:", err);
+        setStackInstalled(false);
       });
   }, [step]);
 
   // Load package metadata on mount. The catalog is refreshed first so the
   // default selection is the newest PHP (and database) release.
-  useEffect(() => {
+  const loadPackages = useCallback(() => {
+    setMetadataFailed(false);
     invoke<PackagesConfig>("refresh_runtime_catalog")
       .catch(() => invoke<PackagesConfig>("get_available_packages_cmd"))
       .then((packages) =>
@@ -71,9 +74,10 @@ export function FirstRunWizard({ onComplete, ...props }: Readonly<FirstRunWizard
         ])
       )
       .then(([packages, selectedPackages, versions, platformKey]) => {
+        // First: if this throws, the catalog must not count as ready to install.
+        setPackageSelection(normalizeSelection(selectedPackages, packages, platformKey));
         setAvailablePackages(packages);
         setRuntimePlatformKey(platformKey);
-        setPackageSelection(normalizeSelection(selectedPackages, packages, platformKey));
         setCaddyVersion(versions.caddy || "");
       })
       .catch((err) => {
@@ -81,20 +85,7 @@ export function FirstRunWizard({ onComplete, ...props }: Readonly<FirstRunWizard
         setMetadataFailed(true);
       });
   }, []);
-
-  const handleSkipFromWelcome = async () => {
-    try {
-      const existing = await invoke<Record<string, string>>("check_existing_components");
-
-      if (Object.keys(existing).length > 0) {
-        onComplete();
-      } else {
-        alert(t.wizardNoExistingInstallation);
-      }
-    } catch (err) {
-      console.error("Failed to check existing components:", err);
-    }
-  };
+  useEffect(loadPackages, [loadPackages]);
 
   const setupSteps = [
     { title: t.welcome, copy: t.wizardRuntimeOverview },
@@ -115,6 +106,12 @@ export function FirstRunWizard({ onComplete, ...props }: Readonly<FirstRunWizard
   );
   const postgresqlSelected = getDatabaseEngine(packageSelection) === "postgresql";
 
+  const recommendedStack = [
+    selectedPhp?.display_name,
+    (postgresqlSelected ? selectedPostgreSQL : selectedMysql)?.display_name,
+    selectedDatabaseTool?.display_name,
+  ].filter((name): name is string => Boolean(name));
+
   return (
     <div className="setup-shell" {...props}>
       <div className="setup-card">
@@ -130,8 +127,13 @@ export function FirstRunWizard({ onComplete, ...props }: Readonly<FirstRunWizard
           <div className="setup-content">
             {step === "welcome" && (
               <WelcomeStep
-                hasExisting={hasExistingOnWelcome}
-                onUseExisting={handleSkipFromWelcome}
+                hasExisting={stackInstalled}
+                onUseExisting={() => onComplete(false)}
+                recommendedStack={recommendedStack}
+                packagesReady={availablePackages !== null}
+                loadFailed={metadataFailed}
+                onRetryLoad={loadPackages}
+                onInstallRecommended={install.startDownload}
                 onNext={() => setStep("packages")}
                 onOpenGuide={() => setShowGuide(true)}
               />
@@ -143,6 +145,7 @@ export function FirstRunWizard({ onComplete, ...props }: Readonly<FirstRunWizard
                 packages={availablePackages}
                 platformKey={runtimePlatformKey}
                 loadFailed={metadataFailed}
+                onRetryLoad={loadPackages}
                 onSelectionChange={setPackageSelection}
                 onBack={() => setStep("welcome")}
                 onInstall={install.startDownload}
@@ -171,7 +174,7 @@ export function FirstRunWizard({ onComplete, ...props }: Readonly<FirstRunWizard
                 error={install.error}
                 onDismissError={install.clearError}
                 onBack={install.cancelReview}
-                onUseExisting={onComplete}
+                onUseExisting={stackInstalled ? () => onComplete(false) : undefined}
                 onKeepAndInstall={install.keepExistingAndInstall}
                 onInstallAll={install.installAll}
               />

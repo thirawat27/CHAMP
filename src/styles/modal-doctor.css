@@ -22,6 +22,11 @@
   cursor: default;
 }
 
+/* Focused by script on open, so the ring would mark no control. */
+[role="dialog"]:focus {
+  outline: none;
+}
+
 .modal-content {
   width: min(580px, 100%);
   max-height: min(760px, 92vh);

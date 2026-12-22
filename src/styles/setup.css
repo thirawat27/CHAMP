@@ -185,6 +185,10 @@
   margin-top: 16px;
 }
 
+.setup-summary.after-actions {
+  margin-top: 20px;
+}
+
 .setup-complete {
   display: flex;
   flex-direction: column;
@@ -284,12 +288,6 @@
 .setup-summary-intro {
   font-size: 0.875rem;
   margin-bottom: 0.5rem;
-}
-
-.info-box.setup-info {
-  margin-bottom: 0.75rem;
-  padding: 0.5rem;
-  font-size: 0.875rem;
 }
 
 .setup-actions .setup-action {

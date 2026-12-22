@@ -53,7 +53,6 @@ pub(super) fn settings_json() -> Value {
             "php_fpm": settings.php_port,
             "mysql": settings.mysql_port,
             "postgresql": settings.postgresql_port,
-            "https": settings.https_port,
         },
         "auto_start_services": settings.auto_start_services,
         "auto_check_updates": settings.auto_check_updates,
@@ -72,18 +71,12 @@ pub(super) fn settings_json() -> Value {
 /// by another program.
 pub(super) async fn check_ports(app: &AppHandle) -> Result<Value, String> {
     let settings = AppSettings::load();
-    let statuses = current_statuses(app).await?;
-    let own = |port: u16| {
-        statuses
-            .values()
-            .any(|info| info.port == port && info.state.is_running())
-    };
+    let owned = crate::commands::settings::owned_ports(app).await;
     let mut ports: Vec<(String, u16)> = vec![
         ("web".to_string(), settings.web_port),
         ("php-fpm".to_string(), settings.php_port),
         ("mysql".to_string(), settings.mysql_port),
         ("postgresql".to_string(), settings.postgresql_port),
-        ("https".to_string(), settings.https_port),
     ];
     ports.extend(crate::addons::enabled_ports(&settings.addons));
     let rows: Vec<Value> = ports
@@ -91,7 +84,7 @@ pub(super) async fn check_ports(app: &AppHandle) -> Result<Value, String> {
         .map(|(label, port)| {
             let state = if crate::config::is_port_available(port) {
                 "free"
-            } else if own(port) {
+            } else if owned.contains(&port) {
                 "used by CHAMP"
             } else {
                 "taken by another program"
@@ -142,7 +135,6 @@ pub(super) async fn update_settings(app: &AppHandle, args: &Value) -> Result<Val
         ("php_port", &mut settings.php_port),
         ("mysql_port", &mut settings.mysql_port),
         ("postgresql_port", &mut settings.postgresql_port),
-        ("https_port", &mut settings.https_port),
     ] {
         if let Some(port) = port_arg(args, key)? {
             *field = port;
@@ -166,10 +158,12 @@ pub(super) async fn update_settings(app: &AppHandle, args: &Value) -> Result<Val
         .map_err(|errors| format!("Not saved: {}", errors.join("; ")))?;
     let outcome = crate::commands::settings::save_settings(settings, app.clone()).await;
     emit_activity(app, "update_settings", None, Some("Settings"), &outcome);
-    outcome?;
+    let restart_error = outcome?;
     Ok(json!({
         "changed": true,
         "warnings": warnings,
+        // Saved, but a running service could not come back on the new settings.
+        "restart_error": restart_error,
         "settings": settings_json(),
         "status": status_json(&current_statuses(app).await?),
         "note": "A running stack was restarted on the new ports. Update APP_URL and DB_PORT in projects that name the old ones (get_env_profiles has the new lines).",
@@ -243,7 +237,7 @@ pub(super) async fn install_addon(app: &AppHandle, args: &Value) -> Result<Value
     let statuses = outcome?;
     Ok(json!({
         "addon": statuses.into_iter().find(|status| status.kind == key),
-        "note": "Installed from a pinned, checksum-verified download. Call set_addon_enabled to run it with the stack.",
+        "note": "Installed from a checksum-verified download. Call set_addon_enabled to run it with the stack.",
     }))
 }
 

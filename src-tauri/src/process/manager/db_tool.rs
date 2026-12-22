@@ -33,11 +33,13 @@ pub(super) fn ensure_database_tool(
     // tool id was installed; if it matches, skip the wipe+copy. Installs from
     // before the Adminer wrapper kept Adminer itself in index.php, so those
     // have no adminer.php and are reinstalled once.
+    // The marker also carries the version, so an updated tool is copied over.
     let marker_path = paths.adminer.join(".champ-db-tool");
+    let marker = database_tool_marker(paths, database_tool_id);
     if paths.adminer.exists() {
         if let Ok(existing) = fs::read_to_string(&marker_path) {
             let layout_current = !is_adminer || paths.adminer.join(ADMINER_FILE).is_file();
-            if existing.trim() == database_tool_id && layout_current {
+            if existing.trim() == marker && layout_current {
                 write_tool_config()?;
                 return Ok(());
             }
@@ -73,7 +75,7 @@ pub(super) fn ensure_database_tool(
         write_tool_config()?;
         // Only record the marker for a real install so placeholder installs are
         // retried on the next start until the real tool source exists.
-        fs::write(&marker_path, database_tool_id)
+        fs::write(&marker_path, &marker)
             .map_err(|e| format!("Failed to write database tool marker: {}", e))?;
         return Ok(());
     }
@@ -131,6 +133,24 @@ header('Content-Type: text/html; charset=utf-8');
         .map_err(|e| format!("Failed to create database tool placeholder: {}", e))?;
 
     Ok(())
+}
+
+/// What the installed copy was made from: the tool id and, when known, the
+/// version in the runtime folder. With the id alone, an update downloaded by
+/// CHAMP was never copied, and the old version stayed in use.
+pub(super) fn database_tool_marker(paths: &RuntimePaths, database_tool_id: &str) -> String {
+    let component = if crate::runtime::packages::is_adminer_id(database_tool_id) {
+        "adminer"
+    } else {
+        "phpmyadmin"
+    };
+    paths
+        .config_dir
+        .parent()
+        .map(|base| crate::runtime::layout::marker_path(&base.join("runtime"), component))
+        .and_then(|marker| crate::runtime::downloader::read_marker_version(&marker))
+        .map(|version| format!("{database_tool_id} {}", version.trim()))
+        .unwrap_or_else(|| database_tool_id.to_string())
 }
 
 pub(super) fn find_database_tool_source(

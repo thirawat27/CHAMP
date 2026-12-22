@@ -242,9 +242,21 @@ pub(super) fn find_processes_best_effort(executable: &Path, log_path: &Path) -> 
     })
 }
 
+/// Stop every process running `executable`, even one whose handle was lost in a
+/// crash. Matching is by full path, so a user's own install is never touched.
+/// Returns how many were stopped. (R-03)
 pub(crate) fn stop_runtime_processes_by_executable(
     executable: &Path,
     service_label: &str,
+) -> usize {
+    stop_processes_and_settle(executable, service_label, process_probe_delay())
+}
+
+/// The same with a pause the program needs to release its files afterwards.
+pub(super) fn stop_processes_and_settle(
+    executable: &Path,
+    service_label: &str,
+    settle: Duration,
 ) -> usize {
     let pids = match find_process_ids_by_executable(executable) {
         Ok(pids) => pids,
@@ -253,21 +265,19 @@ pub(crate) fn stop_runtime_processes_by_executable(
             return 0;
         }
     };
-    let mut stopped = 0;
-    for pid in pids {
-        if terminate_process_by_pid(pid).is_ok() {
-            stopped += 1;
-        }
-    }
+    let stopped = pids
+        .into_iter()
+        .filter(|pid| terminate_process_by_pid(*pid).is_ok())
+        .count();
     if stopped > 0 {
-        thread::sleep(process_probe_delay());
+        thread::sleep(settle);
+        eprintln!(
+            "Stopped {} stale {} process(es) for {}",
+            stopped,
+            service_label,
+            executable.display()
+        );
     }
-    eprintln!(
-        "Stopped {} stale {} process(es) for {}",
-        stopped,
-        service_label,
-        executable.display()
-    );
     stopped
 }
 
@@ -343,8 +353,8 @@ pub(super) fn find_process_ids_by_executable(executable: &Path) -> Result<Vec<u3
     // `pgrep -f` searches the full command line, giving us candidate PIDs
     // that *mention* our executable path.  We then verify each one below.
     let output = Command::new("pgrep")
-        .arg("-f")
-        .arg(canonical_str.as_ref())
+        .args(["-f", "--"])
+        .arg(ere_literal(&canonical_str))
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .output();
@@ -419,6 +429,21 @@ pub(super) fn find_process_ids_by_executable(executable: &Path) -> Result<Vec<u3
         .collect();
 
     Ok(verified)
+}
+
+/// `text` as a POSIX extended regular expression that matches it literally:
+/// `pgrep` takes a pattern, and a path such as `/opt/tools (x64)/caddy` matched
+/// nothing, so a stale process was never found.
+#[cfg(any(not(target_os = "windows"), test))]
+pub(super) fn ere_literal(text: &str) -> String {
+    let mut pattern = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if r"\.[]{}()*+?^$|".contains(ch) {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern
 }
 
 /// `lsof -Fn` prints one field per line; file names start with `n`.
@@ -540,43 +565,4 @@ pub(super) fn terminate_process_by_pid(pid: u32) -> Result<(), String> {
                 Err(format!("kill failed for process pid {}", pid))
             }
         })
-}
-
-/// Force-stop every process running `executable` (used when stopping a service),
-/// even if the child handle was already lost, for example after a crash. Matching
-/// is full-path verified, so a user's own install is never touched. (R-03)
-pub(super) fn force_stop_all_processes(
-    executable: &Path,
-    label: &str,
-    settle: Duration,
-) -> Result<usize, String> {
-    let pids = find_process_ids_by_executable(executable)?;
-
-    if pids.is_empty() {
-        return Ok(0);
-    }
-
-    eprintln!("Force stopping {} {} process(es)...", pids.len(), label);
-
-    let mut stopped = 0;
-    for pid in pids {
-        if terminate_process_by_pid(pid).is_ok() {
-            stopped += 1;
-            eprintln!("Stopped {} process (pid {})", label, pid);
-        }
-    }
-
-    if stopped > 0 {
-        thread::sleep(settle);
-    }
-
-    Ok(stopped)
-}
-
-pub(super) fn force_stop_all_caddy_processes(caddy_executable: &Path) -> Result<usize, String> {
-    force_stop_all_processes(caddy_executable, "Caddy", CADDY_STOP_SETTLE)
-}
-
-pub(super) fn force_stop_all_mysql_processes(mysql_executable: &Path) -> Result<usize, String> {
-    force_stop_all_processes(mysql_executable, "MySQL", MYSQL_STOP_SETTLE)
 }

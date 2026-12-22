@@ -469,9 +469,15 @@
   font-weight: 600;
 }
 
-.addons-env-actions {
+/* Quick app: offer to start the stack the new site needs. */
+.quick-app-start {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  margin: 8px 0;
+  font-size: 13px;
 }
 
 /* Quick app progress: the newest Composer lines, scrolled to the end. */

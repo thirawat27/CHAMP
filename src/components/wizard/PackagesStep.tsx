@@ -7,6 +7,7 @@ interface PackagesStepProps {
   packages: PackagesConfig | null;
   platformKey: string;
   loadFailed: boolean;
+  onRetryLoad: () => void;
   onSelectionChange: (selection: PackageSelection) => void;
   onBack: () => void;
   onInstall: () => void;
@@ -17,6 +18,7 @@ export function PackagesStep({
   packages,
   platformKey,
   loadFailed,
+  onRetryLoad,
   onSelectionChange,
   onBack,
   onInstall,
@@ -37,6 +39,11 @@ export function PackagesStep({
         <button onClick={onBack} className="btn-secondary setup-action">
           {t.back}
         </button>
+        {loadFailed && (
+          <button onClick={onRetryLoad} className="btn-secondary setup-action">
+            {t.wizardRetryLoad}
+          </button>
+        )}
         <button onClick={onInstall} className="btn-primary setup-action" disabled={!packages}>
           {t.wizardDownloadAndInstall}
         </button>

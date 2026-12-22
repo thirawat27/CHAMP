@@ -885,6 +885,16 @@ describe("Dashboard keyboard and command safety", () => {
     expect(screen.getByRole("dialog", { name: /settings/i })).toBeInTheDocument();
   });
 
+  it("does not open Settings behind another window", async () => {
+    mockBackend(stoppedMap);
+    render(<Dashboard />);
+    await screen.findByTestId("start-button-caddy");
+    fireEvent.keyDown(document.body, { key: "F1", code: "F1" });
+    await screen.findByTestId("guide");
+    fireEvent.keyDown(document.body, { code: "Comma", ctrlKey: true });
+    expect(screen.queryByRole("dialog", { name: /settings/i })).not.toBeInTheDocument();
+  });
+
   it("runs one service command at a time", async () => {
     let finish: (value: unknown) => void = () => {};
     mockBackend(stoppedMap, {

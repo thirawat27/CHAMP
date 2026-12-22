@@ -73,6 +73,10 @@ interface AddonsModalProps {
   onClose: () => void;
   openExternal: (url: string) => void;
   openFolder: (path?: string) => void;
+  /** False only when known: Quick app then offers to start the services. */
+  stackRunning?: boolean;
+  /** Absent while another stack command runs. */
+  onStartStack?: () => void;
   /** Open on this tab instead of the remembered one (dashboard shortcuts). */
   initialTab?: AddonsTab;
   /** Preselected project for the configuration tab. */
@@ -90,6 +94,8 @@ export function AddonsModal({
   onClose,
   openExternal,
   openFolder,
+  stackRunning,
+  onStartStack,
   initialTab,
   initialProject,
 }: Readonly<AddonsModalProps>) {
@@ -203,6 +209,7 @@ export function AddonsModal({
                   <div className="addons-grid-wide">
                     <CustomAddonForm
                       busy={busyKind !== null}
+                      takenIds={ordered.map((addon) => addon.kind)}
                       onSave={saveCustom}
                       onCancel={() => setAddingCustom(false)}
                     />
@@ -236,7 +243,12 @@ export function AddonsModal({
           )}
           {tab === "new" && (
             <div role="tabpanel">
-              <QuickAppPanel openExternal={openExternal} openFolder={openFolder} />
+              <QuickAppPanel
+                openExternal={openExternal}
+                openFolder={openFolder}
+                stackRunning={stackRunning}
+                onStartStack={onStartStack}
+              />
             </div>
           )}
           {tab === "backups" && (

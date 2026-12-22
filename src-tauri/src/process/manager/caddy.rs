@@ -98,7 +98,7 @@ impl CaddyLaunch<'_> {
     ) -> Result<(), String> {
         let paths = self.paths;
         let web_port = service_process.port;
-        super::set_domain_port80(domain_port80);
+        super::set_running_web(web_port, domain_port80);
         let welcome_dir =
             write_welcome_page(paths, self.database_tool_id, web_port, self.project_domains)?;
         let caddyfile_path = paths.config_dir.join("Caddyfile");

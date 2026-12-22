@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BackupsOverview, isValidComposerPackage, isValidProjectName } from "../../types/addons";
 import { BackupsPanel } from "./BackupsPanel";
 import { QuickAppPanel } from "./QuickAppPanel";
+import { WorkersPanel } from "./WorkersPanel";
 
 const OVERVIEW: BackupsOverview = {
   folder: "C:/CHAMP/backups",
@@ -97,6 +98,16 @@ describe("QuickAppPanel", () => {
     expect(openExternal).toHaveBeenCalledWith("http://my-shop.localhost/");
   });
 
+  it("offers to start the stack only while it is stopped", () => {
+    const onStartStack = vi.fn();
+    const props = { openExternal: vi.fn(), openFolder: vi.fn(), onStartStack };
+    const { rerender } = render(<QuickAppPanel {...props} stackRunning={false} />);
+    fireEvent.click(screen.getByTestId("quick-app-start").querySelector("button")!);
+    expect(onStartStack).toHaveBeenCalledOnce();
+    rerender(<QuickAppPanel {...props} stackRunning />);
+    expect(screen.queryByTestId("quick-app-start")).not.toBeInTheDocument();
+  });
+
   it("refuses a folder that exists and a bad Composer package", async () => {
     render(<QuickAppPanel openExternal={vi.fn()} openFolder={vi.fn()} />);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("get_project_info", expect.anything()));
@@ -109,6 +120,37 @@ describe("QuickAppPanel", () => {
     );
     fireEvent.change(screen.getByTestId("quick-app-template"), { target: { value: "composer" } });
     expect(screen.getByTestId("quick-app-create")).toBeDisabled();
+  });
+});
+
+describe("WorkersPanel", () => {
+  it("never saves a new task over an existing one", async () => {
+    const worker = {
+      id: "queue",
+      project: "blog",
+      name: "Blog queue",
+      args: ["artisan", "queue:work"],
+      enabled: true,
+      state: "stopped",
+      command_line: "php artisan queue:work",
+      error: null,
+    };
+    vi.mocked(invoke).mockImplementation(async (command: string) => {
+      if (command === "get_workers" || command === "save_worker") return [worker];
+      return command === "get_project_info" ? [{ name: "shop", framework: "laravel" }] : null;
+    });
+    render(<WorkersPanel />);
+    await screen.findByTestId("worker-queue");
+    fireEvent.click(screen.getByRole("button", { name: /Add|เพิ่ม/ }));
+    const form = await screen.findByTestId("worker-form");
+    const [id] = Array.from(form.querySelectorAll("input"));
+    expect(id).toHaveValue("queue-2");
+
+    fireEvent.change(form.querySelector("select")!, { target: { value: "shop" } });
+    const save = form.querySelector('button[type="submit"]')!;
+    expect(save).toBeEnabled();
+    fireEvent.change(id, { target: { value: "queue" } });
+    expect(save).toBeDisabled();
   });
 });
 
@@ -143,6 +185,16 @@ describe("BackupsPanel", () => {
         database: "shop",
       })
     );
+  });
+
+  it("says when the last automatic backup failed", async () => {
+    vi.mocked(invoke).mockResolvedValue({
+      ...OVERVIEW,
+      settings: { ...OVERVIEW.settings, auto: true },
+      last_auto_error: "Backing up `shop` failed: disk full",
+    });
+    render(<BackupsPanel openFolder={vi.fn()} />);
+    expect(await screen.findByTestId("backup-auto-error")).toHaveTextContent("disk full");
   });
 
   it("disables restore for a dump of the other engine", async () => {

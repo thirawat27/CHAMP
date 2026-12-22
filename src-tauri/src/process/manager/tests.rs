@@ -1,15 +1,23 @@
 use super::caddyfile::generate_caddyfile;
 use super::database::{prepare_init_staging_dir, promote_init_staging_dir};
+use super::db_tool::database_tool_marker;
 use super::htaccess::discover_htaccess_rules;
 use super::logs::{format_exit_status, format_process_exit_error, read_log_tail};
-use super::mysql::{mysql_server_args, remove_stale_mysql_init_files};
-use super::php_config::{
-    apply_php_database_env, php_env_pairs_block, php_mail_lines, rotate_php_error_log,
+use super::mysql::{
+    immediate_exit_message, mysql_server_args, mysql_serves_port, remove_stale_mysql_init_files,
 };
-use super::platform::{find_process_ids_by_executable, lsof_lists_executable, mysql_socket_path};
+use super::php_config::{
+    apply_php_database_env, generate_php_fpm_conf, php_env_pairs_block, php_mail_lines,
+    rotate_php_error_log,
+};
+use super::platform::{
+    ere_literal, find_process_ids_by_executable, lsof_lists_executable, mysql_socket_path,
+};
 use super::ports::{find_available_port_excluding, first_fallback_port, tcp_port_accepts};
+use super::postgresql::{postgresql_accepts_queries, postgresql_serves_port};
 use super::{
-    port_dependents, stack_start_services, wait_until_ready, ProcessManager, ServiceProcess,
+    for_each_dependent, port_dependents, stack_start_services, wait_until_ready, ProcessManager,
+    ServiceProcess,
 };
 use crate::process::{ServiceState, ServiceType};
 use crate::runtime::locator::RuntimePaths;
@@ -1069,7 +1077,8 @@ fn start_reports_a_process_that_dies_while_loading() {
     drop(listener);
     let mut service = service_with_child(failing_child(), free_port);
 
-    let error = wait_until_ready(&mut service, Duration::from_secs(20)).unwrap_err();
+    let error =
+        wait_until_ready(&mut service, Duration::from_secs(20), tcp_port_accepts).unwrap_err();
 
     assert!(error.contains("exited during start"), "{error}");
     assert!(error.contains("exit code 3"), "{error}");
@@ -1095,7 +1104,7 @@ fn start_returns_as_soon_as_the_port_accepts() {
     let mut service = service_with_child(child, port);
 
     let started = Instant::now();
-    let result = wait_until_ready(&mut service, Duration::from_secs(20));
+    let result = wait_until_ready(&mut service, Duration::from_secs(20), tcp_port_accepts);
     let elapsed = started.elapsed();
 
     let mut child = service.child.take().expect("child must be kept");
@@ -1123,7 +1132,7 @@ fn readiness_wait_gives_up_without_failing_a_slow_service() {
         .expect("failed to spawn test process");
     let mut service = service_with_child(child, free_port);
 
-    let result = wait_until_ready(&mut service, Duration::from_millis(200));
+    let result = wait_until_ready(&mut service, Duration::from_millis(200), tcp_port_accepts);
 
     let mut child = service
         .child
@@ -1260,4 +1269,117 @@ fn test_tcp_port_accepts_answers_quickly_for_closed_and_open_ports() {
         elapsed < Duration::from_millis(150),
         "closed-port probe took {elapsed:?}"
     );
+}
+
+#[test]
+fn a_dependent_that_moves_restarts_what_depends_on_it_once() {
+    use ServiceType::{Caddy, MySQL, PhpFpm, PostgreSQL};
+    let order = |dependents: &[ServiceType], moves: &[ServiceType]| {
+        let mut restarted = Vec::new();
+        for_each_dependent(dependents, |service| {
+            restarted.push(service);
+            moves.contains(&service)
+        });
+        restarted
+    };
+    assert_eq!(order(&[PhpFpm], &[]), [PhpFpm]);
+    // Caddy moved, PHP restarts and moves too: Caddy still holds PHP's old
+    // port, and every PHP page would answer 502.
+    assert_eq!(order(port_dependents(Caddy), &[PhpFpm]), [PhpFpm, Caddy]);
+    // Caddy's own turn comes anyway.
+    assert_eq!(order(port_dependents(MySQL), &[PhpFpm]), [PhpFpm, Caddy]);
+    // It ends even when everything moves every time.
+    assert!(order(port_dependents(PostgreSQL), &[PhpFpm, Caddy]).len() <= 4);
+}
+
+#[test]
+fn a_database_left_on_another_port_is_not_adopted() {
+    let temp = tempfile::tempdir().unwrap();
+    let paths = caddy_fixture(temp.path());
+    std::fs::create_dir_all(&paths.mysql_data_dir).unwrap();
+    std::fs::create_dir_all(&paths.postgresql_data_dir).unwrap();
+    // No record: decided by the pid and the port probe alone, as before.
+    assert!(postgresql_serves_port(&paths, 5432));
+    assert!(mysql_serves_port(&paths, 3306));
+
+    std::fs::write(
+        paths.postgresql_data_dir.join("postmaster.pid"),
+        "4242\nC:/data\n1700000000\n5433\n\n127.0.0.1\n",
+    )
+    .unwrap();
+    std::fs::write(paths.mysql_data_dir.join(".champ-port"), "3308").unwrap();
+    assert!(postgresql_serves_port(&paths, 5433) && !postgresql_serves_port(&paths, 5432));
+    assert!(mysql_serves_port(&paths, 3308) && !mysql_serves_port(&paths, 3306));
+}
+
+#[test]
+fn an_updated_database_tool_changes_the_marker() {
+    let temp = tempfile::tempdir().unwrap();
+    let paths = caddy_fixture(temp.path());
+    let runtime = paths.config_dir.parent().unwrap().join("runtime");
+    std::fs::create_dir_all(&runtime).unwrap();
+    assert_eq!(database_tool_marker(&paths, "adminer-5.4"), "adminer-5.4");
+    let marker = runtime.join("adminer_installed.txt");
+    std::fs::write(&marker, "version=5.4.1\n").unwrap();
+    let before = database_tool_marker(&paths, "adminer-5.4");
+    std::fs::write(&marker, "version=5.4.2\n").unwrap();
+    assert_ne!(before, database_tool_marker(&paths, "adminer-5.4"));
+}
+
+#[test]
+fn php_fpm_conf_leaves_the_users_limits_alone() {
+    let temp = tempfile::tempdir().unwrap();
+    let paths = caddy_fixture(temp.path());
+    let conf = temp.path().join("php-fpm.conf");
+    generate_php_fpm_conf(&conf, &paths, 9000).unwrap();
+    let directives: Vec<String> = std::fs::read_to_string(&conf)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with(';'))
+        .map(str::to_string)
+        .collect();
+    for key in ["memory_limit", "request_terminate_timeout"] {
+        assert!(!directives.iter().any(|line| line.contains(key)), "{key}");
+    }
+    assert!(directives
+        .iter()
+        .any(|line| line == "listen = 127.0.0.1:9000"));
+}
+
+#[test]
+fn a_path_becomes_a_literal_pattern() {
+    let path = "/opt/tools (x64)/c++.d/caddy";
+    let pattern = ere_literal(path);
+    assert_eq!(pattern, r"/opt/tools \(x64\)/c\+\+\.d/caddy");
+    assert!(regex::Regex::new(&pattern).unwrap().is_match(path));
+}
+
+#[test]
+fn a_failed_mysql_start_never_advises_deleting_the_databases() {
+    let message = immediate_exit_message(
+        nonzero_exit_status(),
+        Path::new("mysql.log"),
+        3306,
+        Path::new("/champ/mysql/data"),
+    );
+    assert!(message.contains("/champ/mysql/data") && message.contains("port 3306"));
+    assert!(message.contains("\n4. ") && message.contains("\n   - Rename that data directory"));
+    assert!(!message.contains("- Delete"), "{message}");
+}
+
+#[test]
+fn postgresql_is_ready_only_when_its_state_says_so() {
+    let temp = tempfile::tempdir().unwrap();
+    assert!(
+        postgresql_accepts_queries(temp.path()),
+        "no file: the port decides"
+    );
+    for (state, ready) in [("starting", false), ("stopping", false), ("ready   ", true)] {
+        std::fs::write(
+            temp.path().join("postmaster.pid"),
+            format!("1\nC:/data\n1700000000\n5432\n\n127.0.0.1\n0\n{state}\n"),
+        )
+        .unwrap();
+        assert_eq!(postgresql_accepts_queries(temp.path()), ready, "{state}");
+    }
 }

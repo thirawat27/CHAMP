@@ -64,29 +64,13 @@ pub(super) fn connection_info(engine: ServiceType, port: u16, database: Option<&
     })
 }
 
-/// Client arguments. `database` matters only for PostgreSQL, whose catalog is
-/// per database; MySQL queries name the schema instead.
-fn client_args(engine: ServiceType, port: u16, sql: &str, database: Option<&str>) -> Vec<String> {
+/// How every bundled client and dump tool reaches CHAMP's local server.
+pub(crate) fn connection_args(engine: ServiceType, port: u16) -> Vec<String> {
     let port = port.to_string();
-    let args: Vec<&str> = if engine == ServiceType::PostgreSQL {
-        vec![
-            "-h",
-            "127.0.0.1",
-            "-p",
-            &port,
-            "-U",
-            "postgres",
-            "-d",
-            database.unwrap_or("postgres"),
-            "-w",
-            "-At",
-            "-F",
-            "\t",
-            "-c",
-            sql,
-        ]
+    let args: &[&str] = if engine == ServiceType::PostgreSQL {
+        &["-h", "127.0.0.1", "-p", &port, "-U", "postgres", "-w"]
     } else {
-        vec![
+        &[
             "--protocol=TCP",
             "-h",
             "127.0.0.1",
@@ -95,14 +79,58 @@ fn client_args(engine: ServiceType, port: u16, sql: &str, database: Option<&str>
             "-u",
             "root",
             "--password=",
-            "--connect-timeout=3",
-            "-N",
-            "-B",
-            "-e",
-            sql,
         ]
     };
-    args.into_iter().map(str::to_string).collect()
+    args.iter().map(|arg| arg.to_string()).collect()
+}
+
+/// `CREATE DATABASE` for a name that was validated to need no escaping.
+/// MySQL's `IF NOT EXISTS` lets the server's own name rules decide, so a
+/// repeat call stays idempotent whatever the case setting.
+pub(crate) fn create_database_sql(engine: ServiceType, name: &str) -> String {
+    if engine == ServiceType::PostgreSQL {
+        format!("CREATE DATABASE \"{name}\"")
+    } else {
+        format!(
+            "CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+        )
+    }
+}
+
+/// Whether the engine has a database called `name`. MySQL on Windows and macOS
+/// stores names lower-cased (lower_case_table_names 1/2), so `MyApp` already
+/// exists as `myapp` there; PostgreSQL's quoted names and MySQL on Linux are
+/// exact.
+pub(crate) fn database_exists(engine: ServiceType, port: u16, name: &str) -> Result<bool, String> {
+    let names_ignore_case = engine == ServiceType::MySQL && !cfg!(target_os = "linux");
+    Ok(list(engine, port)?.iter().any(|existing| {
+        if names_ignore_case {
+            existing.eq_ignore_ascii_case(name)
+        } else {
+            existing == name
+        }
+    }))
+}
+
+/// Client arguments. `database` matters only for PostgreSQL, whose catalog is
+/// per database; MySQL queries name the schema instead.
+fn client_args(engine: ServiceType, port: u16, sql: &str, database: Option<&str>) -> Vec<String> {
+    let query: &[&str] = if engine == ServiceType::PostgreSQL {
+        &[
+            "-d",
+            database.unwrap_or("postgres"),
+            "-At",
+            "-F",
+            "\t",
+            "-c",
+            sql,
+        ]
+    } else {
+        &["--connect-timeout=3", "-N", "-B", "-e", sql]
+    };
+    let mut args = connection_args(engine, port);
+    args.extend(query.iter().map(|arg| arg.to_string()));
+    args
 }
 
 /// A program that ships beside the engine's server binary: the SQL client
@@ -221,28 +249,9 @@ pub(super) fn list_databases(engine: ServiceType, port: u16) -> Result<Value, St
 
 pub(crate) fn create_database(engine: ServiceType, port: u16, name: &str) -> Result<Value, String> {
     validate_database_name(name)?;
-    // MySQL on Windows and macOS stores database names lower-cased
-    // (lower_case_table_names 1/2), so `MyApp` already exists as `myapp`
-    // there; PostgreSQL's quoted names and MySQL on Linux are exact.
-    let names_ignore_case = engine == ServiceType::MySQL && !cfg!(target_os = "linux");
-    let existed = list(engine, port)?.iter().any(|db| {
-        if names_ignore_case {
-            db.eq_ignore_ascii_case(name)
-        } else {
-            db == name
-        }
-    });
+    let existed = database_exists(engine, port, name)?;
     if !existed {
-        let sql = if engine == ServiceType::PostgreSQL {
-            format!("CREATE DATABASE \"{name}\"")
-        } else {
-            // IF NOT EXISTS: the server's own name rules decide, so a repeat
-            // call stays idempotent whatever the case setting.
-            format!(
-                "CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-            )
-        };
-        run_sql(engine, port, &sql)?;
+        run_sql(engine, port, &create_database_sql(engine, name))?;
     }
     Ok(json!({
         "engine": engine.key(),

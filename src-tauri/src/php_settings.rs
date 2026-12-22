@@ -338,6 +338,40 @@ pub fn read_or_create_user_ini(path: &Path) -> Result<String, String> {
     }
 }
 
+/// CHAMP's PHP command line and the php.ini it should load.
+pub(crate) fn php_cli() -> Result<(PathBuf, Option<PathBuf>), String> {
+    let paths = crate::runtime::locator::locate_runtime_binaries()?;
+    let php = crate::runtime::locator::sibling_binary(&paths.php_cgi, "php");
+    if !php.is_file() {
+        return Err(format!(
+            "CHAMP's PHP command line was not found at {}. Install PHP in Settings.",
+            php.display()
+        ));
+    }
+    Ok((php, paths.php_ini.is_file().then_some(paths.php_ini)))
+}
+
+/// php-user.ini for building php.ini. A file saved in another encoding (an old
+/// editor's Thai or Latin code page) is still used: refusing it kept PHP from
+/// starting. Never write this text back; it may have lost characters.
+pub fn read_user_ini_lossy(path: &Path) -> Result<String, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(_) => read_or_create_user_ini(path),
+    }
+}
+
+/// Add lines at the end of php-user.ini, leaving its bytes as they are.
+pub fn append_user_ini(path: &Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .map_err(|e| format!("Failed to write {}: {e}", path.display()))
+}
+
 pub fn write_text(path: &Path, content: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
@@ -633,6 +667,23 @@ pub async fn set_php_extension(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_user_ini_in_another_encoding_is_used_and_never_rewritten() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = user_ini_path(temp.path());
+        let original = b"; \xe4\xb7\xc2\nmemory_limit = 1G\n".to_vec();
+        std::fs::write(&path, &original).unwrap();
+        assert!(read_user_ini_lossy(&path)
+            .unwrap()
+            .contains("memory_limit = 1G"));
+        // Editing one key rewrites the file, which would lose characters.
+        assert!(read_or_create_user_ini(&path).is_err());
+        append_user_ini(&path, "foo = 1\n").unwrap();
+        let mut expected = original;
+        expected.extend_from_slice(b"foo = 1\n");
+        assert_eq!(std::fs::read(&path).unwrap(), expected);
+    }
 
     #[test]
     fn extension_names_come_from_file_names() {

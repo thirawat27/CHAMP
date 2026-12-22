@@ -233,6 +233,11 @@ export function BackupsPanel({ openFolder }: Readonly<BackupsPanelProps>) {
         )}
       </div>
 
+      {settings.auto && overview.last_auto_error && (
+        <p className="addon-error" role="status" data-testid="backup-auto-error">
+          {t.backupAutoFailed}: {overview.last_auto_error}
+        </p>
+      )}
       {error && (
         <p className="addon-error" role="alert">
           {error}

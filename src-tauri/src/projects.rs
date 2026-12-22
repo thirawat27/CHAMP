@@ -57,14 +57,26 @@ pub fn enabled_domain_url(folder: &str, web_port: u16, domains_enabled: bool) ->
         .flatten()
 }
 
+/// The ports the website answers on. They differ while Caddy also serves the
+/// project domains on port 80; `localhost` paths never move there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WebPorts {
+    pub path: u16,
+    pub domain: u16,
+}
+
+/// `http://localhost:<port>/<folder>/`, which works for every folder name.
+pub fn path_url(folder: &str, web_port: u16) -> String {
+    format!(
+        "http://localhost:{web_port}/{}/",
+        encode_path_segment(folder)
+    )
+}
+
 /// Where a project opens: its domain when available, else the path URL.
-pub fn site_url(folder: &str, web_port: u16, domains_enabled: bool) -> String {
-    enabled_domain_url(folder, web_port, domains_enabled).unwrap_or_else(|| {
-        format!(
-            "http://localhost:{web_port}/{}/",
-            encode_path_segment(folder)
-        )
-    })
+pub fn site_url(folder: &str, ports: WebPorts, domains_enabled: bool) -> String {
+    enabled_domain_url(folder, ports.domain, domains_enabled)
+        .unwrap_or_else(|| path_url(folder, ports.path))
 }
 
 /// Percent-encode one URL path segment (folder names may contain spaces,
@@ -165,8 +177,7 @@ pub fn inspect(path: &Path) -> ProjectInfo {
         .as_ref()
         .and_then(framework_from_composer)
         .or_else(|| wordpress_files.then_some(("wordpress", "WordPress")));
-    let public = path.join(PUBLIC_DIR);
-    let serves_public = public.join("index.php").is_file() || public.join("index.html").is_file();
+    let serves_public = crate::process::manager::serves_public(path);
     ProjectInfo {
         name: path
             .file_name()

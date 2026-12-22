@@ -14,7 +14,10 @@ interface PortCheck {
   postgresql: { port: number; available: boolean };
 }
 
-/** Typing keeps its own draft, so a field can be emptied before the next port is entered. */
+/**
+ * Typing keeps its own draft and only the finished number is committed: taking
+ * each keystroke left `8` behind when `8080` was erased and nothing entered.
+ */
 function PortInput({
   label,
   value,
@@ -28,6 +31,13 @@ function PortInput({
 }>) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    const port = Number(draft);
+    if (draft && Number.isInteger(port) && port >= 1 && port <= 65535 && port !== value) {
+      onChange(port);
+    }
+    setDraft(null);
+  };
   return (
     <label>
       <span>{label}</span>
@@ -37,12 +47,11 @@ function PortInput({
         min={1}
         max={65535}
         value={draft ?? value}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          const port = Number.parseInt(e.target.value, 10);
-          if (port >= 1 && port <= 65535) onChange(port);
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
         }}
-        onBlur={() => setDraft(null)}
       />
       {check && (
         <small className={check.available ? "ok" : "warn"}>

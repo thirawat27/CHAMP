@@ -202,8 +202,95 @@ fn build_php_versions(
 /// longer supports stay available for legacy projects but are marked EOL.
 /// Returns whether anything changed.
 pub fn merge_php_versions(existing: &mut Vec<VersionInfo>, latest: Vec<VersionInfo>) -> bool {
+    let platform_key = crate::runtime::platform::Platform::current().url_key();
+    merge_php_versions_for(existing, latest, &platform_key)
+}
+
+/// The Windows and static builds come from two feeds, and either can be down.
+/// Whatever the new entry lacks is kept from the old one, version included, so
+/// one failed request cannot erase a platform's working download.
+fn keep_missing_builds(info: &mut VersionInfo, old: &VersionInfo, platform_key: &str) {
+    let mut keep = |key: &str,
+                    url: &mut Option<String>,
+                    old_url: &Option<String>,
+                    checksum: &mut Option<String>,
+                    old_checksum: &Option<String>| {
+        if url.is_none() && old_url.is_some() {
+            url.clone_from(old_url);
+            checksum.clone_from(old_checksum);
+            if key == platform_key {
+                info.version.clone_from(&old.version);
+            }
+        }
+    };
+    let (urls, sums) = (&mut info.urls, &mut info.checksums);
+    let (old_urls, old_sums) = (&old.urls, &old.checksums);
+    keep(
+        "windowsX64",
+        &mut urls.windows_x64,
+        &old_urls.windows_x64,
+        &mut sums.windows_x64,
+        &old_sums.windows_x64,
+    );
+    keep(
+        "windowsArm64",
+        &mut urls.windows_arm64,
+        &old_urls.windows_arm64,
+        &mut sums.windows_arm64,
+        &old_sums.windows_arm64,
+    );
+    keep(
+        "linuxX64",
+        &mut urls.linux_x64,
+        &old_urls.linux_x64,
+        &mut sums.linux_x64,
+        &old_sums.linux_x64,
+    );
+    keep(
+        "linuxArm64",
+        &mut urls.linux_arm64,
+        &old_urls.linux_arm64,
+        &mut sums.linux_arm64,
+        &old_sums.linux_arm64,
+    );
+    keep(
+        "macOSX64",
+        &mut urls.macos_x64,
+        &old_urls.macos_x64,
+        &mut sums.macos_x64,
+        &old_sums.macos_x64,
+    );
+    keep(
+        "macOSArm64",
+        &mut urls.macos_arm64,
+        &old_urls.macos_arm64,
+        &mut sums.macos_arm64,
+        &old_sums.macos_arm64,
+    );
+}
+
+fn merge_php_versions_for(
+    existing: &mut Vec<VersionInfo>,
+    mut latest: Vec<VersionInfo>,
+    platform_key: &str,
+) -> bool {
     if latest.is_empty() {
         return false;
+    }
+    for info in &mut latest {
+        if let Some(old) = existing.iter().find(|old| old.id == info.id) {
+            keep_missing_builds(info, old, platform_key);
+        }
+    }
+    // With this platform's feed down no new entry could be chosen as default.
+    if !latest.iter().any(|info| info.selected) {
+        let default = existing
+            .iter()
+            .find(|info| info.selected)
+            .map(|info| &info.id);
+        if let Some(info) = latest.iter_mut().find(|info| Some(&info.id) == default) {
+            info.selected = true;
+        }
     }
     let before = serde_json::to_value(&*existing).ok();
     let latest_ids: Vec<String> = latest.iter().map(|info| info.id.clone()).collect();
@@ -458,6 +545,35 @@ mod tests {
                 ("php-8.1", "8.1.30", false, true),
             ]
         );
+    }
+
+    #[test]
+    fn one_failed_feed_keeps_the_builds_the_catalog_already_has() {
+        let both =
+            || build_php_versions(&states(), Some(&windows()), &static_files(), "windowsX64");
+        let old_85 = both()
+            .into_iter()
+            .find(|info| info.id == "php-8.5")
+            .unwrap();
+        let get = |list: &[VersionInfo]| {
+            list.iter()
+                .find(|info| info.id == "php-8.5")
+                .map(|info| serde_json::to_value(info).unwrap())
+        };
+
+        // windows.php.net is down, static-php answers.
+        let mut existing = both();
+        let latest = build_php_versions(&states(), None, &static_files(), "windowsX64");
+        merge_php_versions_for(&mut existing, latest, "windowsX64");
+        assert_eq!(get(&existing), Some(serde_json::to_value(&old_85).unwrap()));
+
+        // The other way round, on Linux.
+        let mut existing =
+            build_php_versions(&states(), Some(&windows()), &static_files(), "linuxX64");
+        let before = get(&existing);
+        let latest = build_php_versions(&states(), Some(&windows()), &[], "linuxX64");
+        merge_php_versions_for(&mut existing, latest, "linuxX64");
+        assert_eq!(get(&existing), before);
     }
 
     #[test]

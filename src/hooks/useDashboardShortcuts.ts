@@ -13,6 +13,7 @@ interface DashboardShortcutOptions {
   /** A command, update, or engine switch is running */
   operationBusy: boolean;
   anyModalOpen: boolean;
+  settingsOpen: boolean;
   allRunning: boolean;
   runningCount: number;
   isCaddyRunning: boolean;
@@ -37,6 +38,7 @@ const SHORTCUT_IDS = Object.keys(SHORTCUTS) as ShortcutId[];
 export function useDashboardShortcuts({
   operationBusy,
   anyModalOpen,
+  settingsOpen,
   allRunning,
   runningCount,
   isCaddyRunning,
@@ -65,7 +67,8 @@ export function useDashboardShortcuts({
       }
       if (hasPrimaryModifier(e) && e.code === SHORTCUTS.settings.code) {
         e.preventDefault();
-        toggleSettings();
+        // Settings would open behind another window.
+        if (settingsOpen || !anyModalOpen) toggleSettings();
         return;
       }
 
@@ -130,6 +133,7 @@ export function useDashboardShortcuts({
   }, [
     operationBusy,
     anyModalOpen,
+    settingsOpen,
     allRunning,
     runningCount,
     isCaddyRunning,

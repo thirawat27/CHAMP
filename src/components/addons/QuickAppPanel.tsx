@@ -3,6 +3,7 @@ import {
   ExternalLink,
   FolderOpen,
   LoaderCircle,
+  Play,
   Rocket,
   SquareTerminal,
   CircleCheck,
@@ -32,13 +33,21 @@ const FALLBACK_TEMPLATES: QuickAppTemplate[] = [
 interface QuickAppPanelProps {
   openExternal: (url: string) => void;
   openFolder: (path?: string) => void;
+  /** The new site and its database need the stack; false offers to start it. */
+  stackRunning?: boolean;
+  onStartStack?: () => void;
 }
 
 /**
  * Quick app: a new project folder from a template (blank, a framework
  * skeleton through Composer, or WordPress), optionally with its database.
  */
-export function QuickAppPanel({ openExternal, openFolder }: Readonly<QuickAppPanelProps>) {
+export function QuickAppPanel({
+  openExternal,
+  openFolder,
+  stackRunning = true,
+  onStartStack,
+}: Readonly<QuickAppPanelProps>) {
   const { t } = useTranslation();
   const projects = useProjects();
   const [templates, setTemplates] = useState<QuickAppTemplate[]>(FALLBACK_TEMPLATES);
@@ -132,6 +141,18 @@ export function QuickAppPanel({ openExternal, openFolder }: Readonly<QuickAppPan
         </h3>
       </div>
       <p className="settings-muted">{t.quickAppHelp}</p>
+      {!stackRunning && (
+        <div className="quick-app-start" data-testid="quick-app-start">
+          <span>{t.quickAppNeedsStack}</span>
+          <SoundButton
+            className="btn-primary compact"
+            disabled={!onStartStack}
+            onClick={onStartStack}
+          >
+            <Play size={14} /> {t.startAllServices}
+          </SoundButton>
+        </div>
+      )}
 
       <form className="custom-addon-form" onSubmit={submit} data-testid="quick-app-form">
         <div className="custom-addon-grid">

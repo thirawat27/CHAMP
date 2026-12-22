@@ -60,6 +60,11 @@ impl Default for AppState {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First, so a second copy exits before the setup below: it would stop
+        // the services of the copy that is already running.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -304,12 +309,7 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
             let _ = app.emit("show-wizard", ());
         }
         // Tray menu items
-        "tray-show" => {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        }
+        "tray-show" => show_main_window(app),
         "tray-hide" => {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.hide();
@@ -319,6 +319,15 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
             quit_app(app);
         }
         _ => {}
+    }
+}
+
+/// Bring the window back from the tray, the taskbar, or behind other windows.
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
     }
 }
 
@@ -340,7 +349,7 @@ fn quit_app(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         agent::stop();
         let _ = tunnel::stop_https_tunnel();
-        let _ = process::runner::run_with_manager(&app, |manager| manager.stop_all()).await;
+        let _ = process::runner::run_with_manager(&app, |manager| manager.stop_stack()).await;
         addons::stop_all().await;
         SHUTDOWN_DONE.store(true, Ordering::SeqCst);
         app.exit(0);

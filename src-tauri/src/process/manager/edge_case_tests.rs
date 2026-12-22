@@ -742,7 +742,8 @@ fn discovered_rules_are_sorted_longest_prefix_first() {
 
 #[test]
 fn domain_labels_and_site_urls_at_the_edges() {
-    use crate::projects::{domain_label, site_url};
+    use crate::projects::{domain_label, site_url, WebPorts};
+    let ports = |path, domain| WebPorts { path, domain };
     assert_eq!(domain_label("0"), Some("0".into()));
     assert_eq!(domain_label("a-"), None);
     assert_eq!(domain_label("a--b"), Some("a--b".into()));
@@ -750,12 +751,19 @@ fn domain_labels_and_site_urls_at_the_edges() {
     for bad in ["a b", "a\tb", "a\u{0}b", "a/b", "a\\b", "a.localhost", "é"] {
         assert_eq!(domain_label(bad), None, "{bad:?}");
     }
-    assert_eq!(site_url("shop", 80, true), "http://shop.localhost/");
     assert_eq!(
-        site_url("my_shop", 8080, true),
-        "http://localhost:8080/my_shop/"
+        site_url("shop", ports(8080, 80), true),
+        "http://shop.localhost/"
     );
-    assert_eq!(site_url("shop", 8080, false), "http://localhost:8080/shop/");
+    assert_eq!(
+        site_url("my_shop", ports(8080, 80), true),
+        "http://localhost:8080/my_shop/",
+        "a folder without a domain is served on the web port, not on 80"
+    );
+    assert_eq!(
+        site_url("shop", ports(8080, 80), false),
+        "http://localhost:8080/shop/"
+    );
 }
 
 #[test]
@@ -953,9 +961,9 @@ fn projects_root_rewrite_deny_on_domains() {
 
 #[test]
 fn site_url_encodes_the_folder() {
-    let url = crate::projects::site_url("c#", 8080, false);
+    let url = crate::projects::path_url("c#", 8080);
     assert_eq!(url, "http://localhost:8080/c%23/");
-    let url = crate::projects::site_url("100%", 8080, false);
+    let url = crate::projects::path_url("100%", 8080);
     assert_eq!(url, "http://localhost:8080/100%25/");
 }
 
@@ -1255,4 +1263,69 @@ fn caddy_serves_the_fixed_htaccess_rules() {
         "{failures:#?}\n{}",
         fs::read_to_string(&generated.caddyfile).unwrap()
     );
+}
+
+#[test]
+fn an_htaccess_in_an_old_code_page_still_denies() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("shop");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(".htaccess");
+    // A Thai comment saved as TIS-620.
+    fs::write(
+        &path,
+        b"# \xcb\xe9\xd2\xc1\xe0\xa2\xe9\xd2\nDeny from all\n",
+    )
+    .unwrap();
+    let rule = parse_htaccess_file(temp.path(), &path).expect("the deny rule is kept");
+    assert!(rule.deny_all);
+}
+
+/// A folder link: a symlink on Unix, a junction (no privilege needed) on Windows.
+fn link_folder(target: &std::path::Path, link: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+}
+
+#[test]
+fn a_linked_project_keeps_its_htaccess_rules_and_deeper_links_are_not_walked() {
+    let temp = tempfile::tempdir().unwrap();
+    let projects = temp.path().join("projects");
+    let elsewhere = temp.path().join("elsewhere");
+    fs::create_dir_all(&projects).unwrap();
+    fs::create_dir_all(elsewhere.join("private")).unwrap();
+    fs::write(elsewhere.join("private/.htaccess"), "Deny from all\n").unwrap();
+    link_folder(&elsewhere, &projects.join("shop"));
+    // A cycle inside the project must not be walked.
+    link_folder(&elsewhere, &elsewhere.join("loop"));
+
+    let rules = discover_htaccess_rules(&projects);
+    let prefixes: Vec<&str> = rules.iter().map(|r| r.request_prefix.as_str()).collect();
+    assert_eq!(prefixes, ["/shop/private"]);
+    assert!(rules[0].deny_all);
+}
+
+#[test]
+fn an_error_document_message_is_not_a_path() {
+    for message in ["\"Page not found\"", "Sorry, nothing here", "Missing"] {
+        let rule = rule_in(
+            "site",
+            &format!("Options -Indexes\nErrorDocument 404 {message}\n"),
+        )
+        .unwrap();
+        assert_eq!(rule.error_404, None, "{message}");
+    }
+    let rule = rule_for("ErrorDocument 404 \"/a b.php\"\n");
+    assert_eq!(rule.error_404.as_deref(), Some("/site/a b.php"));
 }

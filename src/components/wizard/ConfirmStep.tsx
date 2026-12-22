@@ -9,7 +9,8 @@ interface ConfirmStepProps {
   error: string | null;
   onDismissError: () => void;
   onBack: () => void;
-  onUseExisting: () => void;
+  /** Absent while the installed stack is incomplete. */
+  onUseExisting?: () => void;
   onKeepAndInstall: () => void;
   onInstallAll: () => void;
 }
@@ -25,6 +26,7 @@ export function ConfirmStep({
   onInstallAll,
 }: Readonly<ConfirmStepProps>) {
   const { t } = useTranslation();
+  const hasExisting = components.some((component) => component.isExisting);
 
   return (
     <div>
@@ -47,14 +49,16 @@ export function ConfirmStep({
         <button onClick={onBack} className="btn-secondary setup-action tight">
           {t.back}
         </button>
-        {components.some((component) => component.isExisting) && (
+        {onUseExisting && (
           <button onClick={onUseExisting} className="btn-secondary setup-action tight">
             {t.wizardUseExisting}
           </button>
         )}
-        <button onClick={onKeepAndInstall} className="btn-secondary setup-action tight">
-          {t.wizardKeepAndInstall}
-        </button>
+        {hasExisting && (
+          <button onClick={onKeepAndInstall} className="btn-secondary setup-action tight">
+            {t.wizardKeepAndInstall}
+          </button>
+        )}
         <button onClick={onInstallAll} className="btn-primary setup-action">
           {t.wizardInstallAll}
         </button>

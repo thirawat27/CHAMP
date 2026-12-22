@@ -2,6 +2,7 @@
 
 use super::database::ensure_selected_database_tool_installed;
 use crate::config::AppSettings;
+use crate::process::manager::ProcessManager;
 use crate::process::runner::run_with_manager;
 use crate::process::{ServiceState, ServiceType};
 use serde::Serialize;
@@ -20,9 +21,16 @@ pub async fn get_settings() -> Result<AppSettings, String> {
     Ok(AppSettings::load())
 }
 
-/// Save app settings
+/// Save app settings and restart what runs on them.
+///
+/// `Ok(Some(message))` means the settings were saved but a service did not
+/// come back. Reporting that as an error made the caller believe nothing was
+/// saved, and keep editing a stale copy.
 #[tauri::command]
-pub async fn save_settings(mut settings: AppSettings, app: AppHandle) -> Result<(), String> {
+pub async fn save_settings(
+    mut settings: AppSettings,
+    app: AppHandle,
+) -> Result<Option<String>, String> {
     settings.package_selection = settings.package_selection.normalized();
     settings.package_selection.validate_path_ids()?;
 
@@ -40,8 +48,6 @@ pub async fn save_settings(mut settings: AppSettings, app: AppHandle) -> Result<
         settings.sound_enabled = stored.sound_enabled;
         // Written only by `set_ngrok_domain`; the panel never edits it.
         settings.ngrok_domain = stored.ngrok_domain.clone();
-        // No Settings field edits it (only the agent's `update_settings`).
-        settings.https_port = stored.https_port;
         settings.agent_connector_enabled = stored.agent_connector_enabled;
         settings.agent_connector_read_only = stored.agent_connector_read_only;
         settings.agent_connector_port = stored.agent_connector_port;
@@ -53,31 +59,40 @@ pub async fn save_settings(mut settings: AppSettings, app: AppHandle) -> Result<
         *stored = settings;
     })?;
 
-    run_with_manager(&app, move |manager| -> Result<(), String> {
-        let running_services: Vec<ServiceType> = manager
-            .get_all_statuses()
-            .iter()
-            .filter(|(_, s)| s.state == ServiceState::Running)
-            .map(|(ty, _)| *ty)
-            .collect();
-        let web_stack_was_running = running_services.contains(&ServiceType::Caddy)
-            || running_services.contains(&ServiceType::PhpFpm);
+    run_with_manager(&app, move |manager| restart_on_settings(manager, &settings)).await
+}
 
-        manager.update_ports(&settings);
+/// Move the running services onto `settings`. Returns why one did not start.
+fn restart_on_settings(manager: &mut ProcessManager, settings: &AppSettings) -> Option<String> {
+    let running: Vec<ServiceType> = manager
+        .get_all_statuses()
+        .into_iter()
+        .filter(|(_, info)| info.state == ServiceState::Running)
+        .map(|(service, _)| service)
+        .collect();
+    let web_stack_was_running =
+        running.contains(&ServiceType::Caddy) || running.contains(&ServiceType::PhpFpm);
 
-        if web_stack_was_running {
-            manager.stop_stack()?;
-            manager.start_all()?;
-        } else {
-            // Restart any standalone running database service with new port settings.
-            for service in running_services {
-                let _ = manager.stop(service);
-                let _ = manager.start(service);
-            }
+    if web_stack_was_running {
+        // A service that did not stop keeps its error, and `start_all` reports it.
+        let _ = manager.stop_stack();
+    } else {
+        for service in &running {
+            // A failed stop shows on the service card, and its start below fails.
+            let _ = manager.stop(*service);
         }
-        Ok(())
-    })
-    .await?
+    }
+    // Only a stopped service takes its new port. Before, the old ports still
+    // counted as reserved, so swapping two ports moved both to fallbacks.
+    manager.update_ports(settings);
+    if web_stack_was_running {
+        return manager.start_all().err();
+    }
+    let errors: Vec<String> = running
+        .into_iter()
+        .filter_map(|service| manager.start(service).err())
+        .collect();
+    (!errors.is_empty()).then(|| errors.join("\n"))
 }
 
 /// Get language and sound preferences.
@@ -115,14 +130,10 @@ pub async fn validate_settings(
     validate_with_running_services(settings, &app).await
 }
 
-/// `validate`, minus "in use" warnings for ports CHAMP's own running services
-/// hold (they are not a conflict), with the blocking port probes run on the
-/// blocking pool.
-pub(crate) async fn validate_with_running_services(
-    settings: AppSettings,
-    app: &AppHandle,
-) -> Result<Vec<String>, Vec<String>> {
-    let owned: Vec<u16> = run_with_manager(app, |manager| {
+/// Ports held by CHAMP's own running services and add-ons, which are busy
+/// without being a conflict.
+pub(crate) async fn owned_ports(app: &AppHandle) -> Vec<u16> {
+    let mut ports: Vec<u16> = run_with_manager(app, |manager| {
         manager
             .get_all_statuses()
             .values()
@@ -132,30 +143,79 @@ pub(crate) async fn validate_with_running_services(
     })
     .await
     .unwrap_or_default();
+    ports.extend(crate::addons::running_ports());
+    ports
+}
+
+/// `validate`, minus "in use" warnings for ports CHAMP's own running services
+/// hold (they are not a conflict), with the blocking port probes run on the
+/// blocking pool.
+pub(crate) async fn validate_with_running_services(
+    settings: AppSettings,
+    app: &AppHandle,
+) -> Result<Vec<String>, Vec<String>> {
+    let owned = owned_ports(app).await;
     tauri::async_runtime::spawn_blocking(move || settings.validate_skipping(&owned))
         .await
         .map_err(|e| vec![format!("Settings check failed: {e}")])?
 }
 
-/// Check if specific ports are available
+/// Check if specific ports are available. A port one of CHAMP's own running
+/// services holds counts as available: it is not a conflict.
 #[tauri::command]
 pub async fn check_ports(
     web_port: u16,
     php_port: u16,
     mysql_port: u16,
     postgresql_port: u16,
+    app: AppHandle,
 ) -> serde_json::Value {
+    let owned = owned_ports(&app).await;
     // Each probe can block for the connect timeout; keep them off the async
     // runtime.
     tauri::async_runtime::spawn_blocking(move || {
-        use crate::config::is_port_available;
+        let check = |port: u16| {
+            let available = owned.contains(&port) || crate::config::is_port_available(port);
+            serde_json::json!({ "port": port, "available": available })
+        };
         serde_json::json!({
-            "web": { "port": web_port, "available": is_port_available(web_port) },
-            "php": { "port": php_port, "available": is_port_available(php_port) },
-            "mysql": { "port": mysql_port, "available": is_port_available(mysql_port) },
-            "postgresql": { "port": postgresql_port, "available": is_port_available(postgresql_port) }
+            "web": check(web_port),
+            "php": check(php_port),
+            "mysql": check(mysql_port),
+            "postgresql": check(postgresql_port)
         })
     })
     .await
     .unwrap_or_else(|e| serde_json::json!({ "error": e.to_string() }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Needs real binaries under a scratch `CHAMP_DATA_DIR`. Swapping two
+    /// ports of a running stack must end on exactly the saved ports.
+    #[test]
+    #[ignore]
+    fn live_swapped_ports_do_not_fall_back() {
+        if std::env::var_os("CHAMP_DATA_DIR").is_none() {
+            eprintln!("Set CHAMP_DATA_DIR to a scratch data folder to run this.");
+            return;
+        }
+        let mut settings = AppSettings::load();
+        (settings.web_port, settings.php_port) = (18_080, 19_000);
+        settings.mysql_port = 13_306;
+        let mut manager = ProcessManager::with_settings(settings.clone());
+        manager.start_all().unwrap();
+
+        std::mem::swap(&mut settings.web_port, &mut settings.php_port);
+        let error = restart_on_settings(&mut manager, &settings);
+        let statuses = manager.get_all_statuses();
+        let stopped = manager.stop_stack();
+        assert_eq!(error, None);
+        assert_eq!(statuses[&ServiceType::Caddy].port, 19_000);
+        assert_eq!(statuses[&ServiceType::PhpFpm].port, 18_080);
+        assert_eq!(statuses[&ServiceType::MySQL].port, 13_306);
+        stopped.unwrap();
+    }
 }

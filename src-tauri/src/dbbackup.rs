@@ -64,6 +64,8 @@ pub struct BackupsOverview {
     /// User databases of the running engine; empty while it is stopped.
     pub databases: Vec<String>,
     pub last_auto_ms: Option<u64>,
+    /// What went wrong in the last automatic run, one line per database.
+    pub last_auto_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -270,13 +272,17 @@ fn run_tool(mut command: Command, label: &str) -> Result<(), String> {
     let mut child = command
         .spawn()
         .map_err(|e| format!("Failed to run {label}: {e}"))?;
+    // A dump or restore must not go on alone after CHAMP exits.
+    crate::process::job::bind_child_to_app_lifetime(&child);
     let stderr = child.stderr.take();
     let reader = thread::spawn(move || {
-        let mut text = String::new();
+        // Bytes, not a string: Windows tools write errors in the system code
+        // page, and reading those as UTF-8 stopped halfway.
+        let mut bytes = Vec::new();
         if let Some(mut pipe) = stderr {
-            let _ = pipe.read_to_string(&mut text);
+            let _ = pipe.read_to_end(&mut bytes);
         }
-        text
+        String::from_utf8_lossy(&bytes).into_owned()
     });
     let deadline = Instant::now() + TOOL_TIMEOUT;
     let status = loop {
@@ -311,29 +317,29 @@ fn run_tool(mut command: Command, label: &str) -> Result<(), String> {
     })
 }
 
-fn mysql_connection_args(port: u16) -> Vec<String> {
-    vec![
-        "--protocol=TCP".into(),
-        "-h".into(),
-        "127.0.0.1".into(),
-        "-P".into(),
-        port.to_string(),
-        "-u".into(),
-        "root".into(),
-        "--password=".into(),
-    ]
-}
-
-fn postgresql_connection_args(port: u16) -> Vec<String> {
-    vec![
-        "-h".into(),
-        "127.0.0.1".into(),
-        "-p".into(),
-        port.to_string(),
-        "-U".into(),
-        "postgres".into(),
-        "-w".into(),
-    ]
+/// Delete unfinished dumps left by a crash. One still being written is newer
+/// than the tool timeout, so it is never touched.
+fn remove_stale_partials(dir: &Path, now: SystemTime) {
+    for path in fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|item| item.path())
+    {
+        let ours = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_suffix(".part"))
+            .is_some_and(|name| parse_file_name(name).is_some());
+        let stale = fs::metadata(&path)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|modified| now.duration_since(modified).ok())
+            .is_some_and(|age| age > TOOL_TIMEOUT);
+        if ours && stale {
+            let _ = fs::remove_file(&path);
+        }
+    }
 }
 
 /// Dump one database into `dest` (written as `<dest>.part`, then renamed).
@@ -345,7 +351,7 @@ fn dump(engine: ServiceType, port: u16, database: &str, dest: &Path) -> Result<(
     if engine == ServiceType::PostgreSQL {
         command = Command::new(db::client_binary(engine, Some("pg_dump"))?);
         command
-            .args(postgresql_connection_args(port))
+            .args(db::connection_args(engine, port))
             .args([
                 "--no-owner",
                 "--no-privileges",
@@ -361,7 +367,7 @@ fn dump(engine: ServiceType, port: u16, database: &str, dest: &Path) -> Result<(
     } else {
         command = Command::new(db::client_binary(engine, Some("mysqldump"))?);
         command
-            .args(mysql_connection_args(port))
+            .args(db::connection_args(engine, port))
             // No --connect-timeout: only the `mysql` client knows it.
             .args([
                 // A GTID line cannot be replayed on the server it came from.
@@ -399,6 +405,7 @@ pub fn backup_one(
     validate_name(database)?;
     let dir = folder(root, auto);
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create {}: {e}", dir.display()))?;
+    remove_stale_partials(&dir, SystemTime::now());
     let dest = new_backup_path(&dir, engine, database);
     dump(engine, port, database, &dest)?;
     entry_for(&dest, auto).ok_or_else(|| "The backup file was not written.".to_string())
@@ -428,15 +435,16 @@ pub fn backup_many(
     Ok((made, failed))
 }
 
-fn database_exists(engine: ServiceType, port: u16, name: &str) -> Result<bool, String> {
-    let ignore_case = engine == ServiceType::MySQL && !cfg!(target_os = "linux");
-    Ok(db::list(engine, port)?.iter().any(|existing| {
-        if ignore_case {
-            existing.eq_ignore_ascii_case(name)
-        } else {
-            existing == name
-        }
-    }))
+/// Why a restore failed, and where the data from before it is: MySQL commits
+/// each table change, so the database may now be half replaced.
+fn restore_failure(error: &str, safety_backup: Option<&BackupEntry>) -> String {
+    match safety_backup {
+        Some(backup) => format!(
+            "{error}\nThe data from before this restore is saved as {} in the backup list. Restore that file to go back.",
+            backup.file
+        ),
+        None => error.to_string(),
+    }
 }
 
 /// Load `entry` into `database` (created when missing). An existing target is
@@ -456,18 +464,11 @@ pub fn restore(
             engine.display_name()
         ));
     }
-    let safety_backup = if database_exists(engine, port, database)? {
+    let safety_backup = if db::database_exists(engine, port, database)? {
         Some(backup_one(root, engine, port, database, false)?)
     } else {
-        // `validate_name` leaves no character that needs escaping inside the quotes.
-        let sql = if engine == ServiceType::PostgreSQL {
-            format!("CREATE DATABASE \"{database}\"")
-        } else {
-            format!(
-                "CREATE DATABASE IF NOT EXISTS `{database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-            )
-        };
-        db::execute(engine, port, &sql)?;
+        // `validate_name` leaves no character that needs escaping.
+        db::execute(engine, port, &db::create_database_sql(engine, database))?;
         None
     };
 
@@ -476,8 +477,11 @@ pub fn restore(
     if engine == ServiceType::PostgreSQL {
         command = Command::new(db::client_binary(engine, None)?);
         command
-            .args(postgresql_connection_args(port))
-            .args(["-d", database, "-q", "-v", "ON_ERROR_STOP=1", "-f"])
+            .args(db::connection_args(engine, port))
+            // All or nothing: a dump starts by dropping the old tables, so a
+            // failure halfway used to leave the database empty.
+            .args(["-d", database, "-q", "--single-transaction"])
+            .args(["-v", "ON_ERROR_STOP=1", "-f"])
             .arg(&entry.path)
             .env("PGCONNECT_TIMEOUT", "5")
             .stdin(Stdio::null());
@@ -486,13 +490,13 @@ pub fn restore(
             .map_err(|e| format!("Failed to open {}: {e}", entry.path.display()))?;
         command = Command::new(db::client_binary(engine, None)?);
         command
-            .args(mysql_connection_args(port))
+            .args(db::connection_args(engine, port))
             .args(["--connect-timeout=5", "--default-character-set=utf8mb4"])
             .arg(database)
             .stdin(Stdio::from(input));
     }
     command.stdout(Stdio::null());
-    run_tool(command, &label)?;
+    run_tool(command, &label).map_err(|error| restore_failure(&error, safety_backup.as_ref()))?;
     Ok(RestoreOutcome {
         database: database.to_string(),
         safety_backup,
@@ -521,6 +525,25 @@ fn last_auto_run(root: &Path) -> Option<SystemTime> {
     fs::metadata(folder(root, true).join(LAST_RUN_FILE))
         .and_then(|meta| meta.modified())
         .ok()
+}
+
+/// The errors `run_auto_if_due` wrote below the stamp in the last-run file.
+fn last_auto_error(root: &Path) -> Option<String> {
+    let text = fs::read_to_string(folder(root, true).join(LAST_RUN_FILE)).ok()?;
+    let errors = text.split_once('\n')?.1.trim();
+    (!errors.is_empty()).then(|| errors.to_string())
+}
+
+/// Record that an automatic run happened now, and what failed in it.
+fn stamp_auto_run(root: &Path, errors: &[String]) -> Result<(), String> {
+    let dir = folder(root, true);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut text = utc_stamp(now_secs());
+    for error in errors {
+        text.push('\n');
+        text.push_str(error);
+    }
+    fs::write(dir.join(LAST_RUN_FILE), text).map_err(|e| e.to_string())
 }
 
 fn to_ms(time: SystemTime) -> Option<u64> {
@@ -597,9 +620,7 @@ fn run_auto_if_due(engine: ServiceType, port: u16) -> Result<(), String> {
     let removed = prune_auto(&root, settings.keep);
     // Stamp even after failures, so a broken database is retried on the next
     // interval rather than every few minutes.
-    let stamp = folder(&root, true).join(LAST_RUN_FILE);
-    fs::create_dir_all(folder(&root, true)).map_err(|e| e.to_string())?;
-    fs::write(&stamp, utc_stamp(now_secs())).map_err(|e| e.to_string())?;
+    stamp_auto_run(&root, &failed)?;
     log(&format!(
         "Automatic backup: {} database(s) saved, {} old file(s) removed.",
         made.len(),
@@ -670,6 +691,7 @@ pub async fn overview(app: &AppHandle) -> Result<BackupsOverview, String> {
         Ok(BackupsOverview {
             entries: list_in(&root),
             last_auto_ms: last_auto_run(&root).and_then(to_ms),
+            last_auto_error: last_auto_error(&root),
             folder: root,
             settings: AppSettings::load().database_backup,
             engine: engine_key(selected_engine()).to_string(),
@@ -768,11 +790,109 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_failed_automatic_run_is_reported_until_the_next_good_one() {
+        let temp = tempfile::tempdir().unwrap();
+        assert_eq!(last_auto_error(temp.path()), None);
+        stamp_auto_run(
+            temp.path(),
+            &["`shop` failed".into(), "`blog` failed".into()],
+        )
+        .unwrap();
+        assert!(last_auto_run(temp.path()).is_some());
+        assert_eq!(
+            last_auto_error(temp.path()).as_deref(),
+            Some("`shop` failed\n`blog` failed")
+        );
+        stamp_auto_run(temp.path(), &[]).unwrap();
+        assert_eq!(last_auto_error(temp.path()), None);
+    }
+
+    #[test]
+    fn a_failed_restore_names_the_safety_backup() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("mysql_shop_20260101-000000.sql");
+        fs::write(&path, "x").unwrap();
+        let entry = entry_for(&path, false).unwrap();
+        let message = restore_failure("boom", Some(&entry));
+        assert!(
+            message.starts_with("boom") && message.contains(&entry.file),
+            "{message}"
+        );
+        assert_eq!(restore_failure("boom", None), "boom");
+    }
+
+    #[test]
+    fn only_old_partial_dumps_are_removed() {
+        let temp = tempfile::tempdir().unwrap();
+        let partial = temp.path().join("mysql_shop_20260101-000000.sql.part");
+        let foreign = temp.path().join("notes.part");
+        fs::write(&partial, "x").unwrap();
+        fs::write(&foreign, "x").unwrap();
+        remove_stale_partials(temp.path(), SystemTime::now());
+        assert!(partial.exists(), "a running dump is kept");
+        remove_stale_partials(temp.path(), SystemTime::now() + TOOL_TIMEOUT * 2);
+        assert!(!partial.exists());
+        assert!(foreign.exists());
+    }
+
+    #[test]
     fn utc_stamps_follow_the_calendar() {
         assert_eq!(utc_stamp(0), "19700101-000000");
         // 2000-02-29, a leap day in a century leap year.
         assert_eq!(utc_stamp(951_782_400 + 3_661), "20000229-010101");
         assert_eq!(utc_stamp(1_798_761_599), "20261231-235959");
+    }
+
+    /// Needs real binaries under a scratch `CHAMP_DATA_DIR`. A PostgreSQL
+    /// restore that fails halfway must leave the old data in place.
+    #[test]
+    #[ignore]
+    fn live_failed_postgresql_restore_changes_nothing() {
+        if std::env::var_os("CHAMP_DATA_DIR").is_none() {
+            eprintln!("Set CHAMP_DATA_DIR to a scratch data folder to run this.");
+            return;
+        }
+        let engine = ServiceType::PostgreSQL;
+        let port = 15_432;
+        let mut manager = crate::process::manager::ProcessManager::with_settings(AppSettings {
+            postgresql_port: port,
+            ..AppSettings::load()
+        });
+        manager.start(engine).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let outcome = (|| -> Result<(String, String), String> {
+            db::execute(engine, port, "DROP DATABASE IF EXISTS champ_selftest")?;
+            db::execute(engine, port, "CREATE DATABASE champ_selftest")?;
+            let load = |name: &str, sql: &str| {
+                let path = temp.path().join(name);
+                fs::write(&path, sql).unwrap();
+                let entry = entry_for(&path, false).unwrap();
+                restore(temp.path(), &entry, engine, port, "champ_selftest")
+            };
+            load(
+                "postgresql_champ_selftest_20260101-000000.sql",
+                "CREATE TABLE kept (id int); INSERT INTO kept VALUES (42);",
+            )?;
+            let error = load(
+                "postgresql_champ_selftest_20260102-000000.sql",
+                "DROP TABLE kept;\nTHIS IS NOT SQL;\n",
+            )
+            .err()
+            .unwrap_or_default();
+            let after = backup_one(temp.path(), engine, port, "champ_selftest", false)?;
+            db::execute(engine, port, "DROP DATABASE champ_selftest")?;
+            Ok((error, fs::read_to_string(after.path).unwrap()))
+        })();
+        manager.stop_stack().unwrap();
+        let (error, dump) = outcome.unwrap();
+        assert!(
+            error.contains("saved as postgresql_champ_selftest_"),
+            "{error}"
+        );
+        assert!(
+            dump.contains("COPY public.kept") && dump.contains("42"),
+            "{dump}"
+        );
     }
 
     /// Needs CHAMP's MySQL running on 3306: dumps every user database into a

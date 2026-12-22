@@ -130,8 +130,9 @@ const PHP_ONLY_SKIP: &[&str] = &["caddy", "mysql", "postgresql", "adminer", "php
 /// Install (or update to) the newest patch release of a PHP branch.
 ///
 /// Installing does not change the active PHP; use `switch_php_version`. When
-/// the branch being updated is the active one, PHP-FPM and Caddy are stopped
-/// while its files are replaced and started again afterwards.
+/// the branch being updated is the active one, PHP-FPM, Caddy, and the running
+/// background tasks are stopped while its files are replaced and started again
+/// afterwards.
 pub async fn download_php_version(php_id: String, app: AppHandle) -> Result<String, String> {
     let mut selection = AppSettings::load().package_selection;
     let is_active = selection.php == php_id;
@@ -164,27 +165,53 @@ pub async fn download_php_version(php_id: String, app: AppHandle) -> Result<Stri
         (false, false)
     };
 
+    let paused_workers = if is_active {
+        tauri::async_runtime::spawn_blocking(crate::addons::workers::pause_running_blocking)
+            .await
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
     let result = downloader
         .download_all_with_skip(progress_emitter(&app), PHP_ONLY_SKIP)
         .await;
 
+    let mut restart_errors: Vec<String> = Vec::new();
     if php_was_running || caddy_was_running {
-        run_with_manager(&app, move |manager| {
-            let _ = manager.initialize();
-            if php_was_running {
-                let _ = manager.start(ServiceType::PhpFpm);
-            }
-            if caddy_was_running {
-                let _ = manager.start(ServiceType::Caddy);
-            }
+        restart_errors = run_with_manager(&app, move |manager| {
+            [
+                (php_was_running, ServiceType::PhpFpm),
+                (caddy_was_running, ServiceType::Caddy),
+            ]
+            .into_iter()
+            .filter(|(was_running, _)| *was_running)
+            .filter_map(|(_, service)| manager.start(service).err())
+            .collect()
         })
         .await?;
     }
+    restart_errors.extend(
+        tauri::async_runtime::spawn_blocking(move || {
+            paused_workers
+                .iter()
+                .filter_map(|id| crate::addons::workers::start_blocking(id).err())
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default(),
+    );
 
     result?;
     if is_active && !php_was_running {
         // The update replaced the folder, and with it the command-line php.ini.
         let _ = tauri::async_runtime::spawn_blocking(crate::php_settings::ensure_cli_ini).await;
+    }
+    if !restart_errors.is_empty() {
+        return Err(format!(
+            "PHP was installed, but not everything started again: {}",
+            restart_errors.join("; ")
+        ));
     }
     Ok("PHP version installed successfully".to_string())
 }

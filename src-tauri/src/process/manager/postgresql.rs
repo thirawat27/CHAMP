@@ -163,13 +163,39 @@ pub(super) fn champ_postgresql_pid_for_data_dir(paths: &RuntimePaths) -> Option<
 }
 
 pub(super) fn postgresql_port_held_by_champ(paths: &RuntimePaths, port: u16) -> bool {
-    tcp_port_accepts(port) && champ_postgresql_pid_for_data_dir(paths).is_some()
+    postgresql_serves_port(paths, port)
+        && tcp_port_accepts(port)
+        && champ_postgresql_pid_for_data_dir(paths).is_some()
 }
 
 pub(super) fn find_running_postgresql_pid(paths: &RuntimePaths, port: u16) -> Option<u32> {
+    if !postgresql_serves_port(paths, port) {
+        return None;
+    }
     let pid = champ_postgresql_pid_for_data_dir(paths)?;
 
     wait_port_accepting(port).then_some(pid)
+}
+
+/// Whether the server that owns the data directory listens on `port`. Without
+/// this, another program answering on the port made CHAMP adopt a postgres
+/// left on a different one and report it on the wrong port. The port is line 4
+/// of `postmaster.pid`; a file without it does not decide.
+pub(super) fn postgresql_serves_port(paths: &RuntimePaths, port: u16) -> bool {
+    fs::read_to_string(paths.postgresql_data_dir.join("postmaster.pid"))
+        .ok()
+        .and_then(|content| content.lines().nth(3)?.trim().parse::<u16>().ok())
+        .is_none_or(|recorded| recorded == port)
+}
+
+/// Whether the server finished starting. PostgreSQL opens its port first and
+/// answers "the database system is starting up" until recovery is done; line 8
+/// of `postmaster.pid` holds its state. A file without it does not decide.
+pub(super) fn postgresql_accepts_queries(data_dir: &Path) -> bool {
+    fs::read_to_string(data_dir.join("postmaster.pid"))
+        .ok()
+        .and_then(|content| content.lines().nth(7).map(|state| state.trim().to_string()))
+        .is_none_or(|state| state == "ready" || state == "standby")
 }
 
 pub(super) fn read_postgresql_pid_file(pid_file: &Path) -> Option<u32> {

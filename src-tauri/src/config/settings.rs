@@ -35,9 +35,6 @@ pub struct AppSettings {
     pub mysql_port: u16,
     #[serde(default = "default_postgresql_port")]
     pub postgresql_port: u16,
-    /// Port for local HTTPS sites (`https://<name>.localhost:<port>`).
-    #[serde(default = "default_https_port")]
-    pub https_port: u16,
     #[serde(default)]
     pub auto_start_services: bool,
     /// Serve every project folder at `http://<folder>.localhost/` too (port 80
@@ -290,7 +287,6 @@ impl Default for AppSettings {
             php_port: DEFAULT_PORTS.php,
             mysql_port: DEFAULT_PORTS.mysql,
             postgresql_port: DEFAULT_PORTS.postgresql,
-            https_port: default_https_port(),
             auto_start_services: false,
             project_domains: true,
             package_selection: PackageSelection::default(),
@@ -457,7 +453,6 @@ impl AppSettings {
             || self.php_port == 0
             || self.mysql_port == 0
             || self.postgresql_port == 0
-            || self.https_port == 0
             // Port 0 would bind a random port while the status shows `:0`.
             || (self.agent_connector_enabled && self.agent_connector_port == 0)
         {
@@ -475,7 +470,6 @@ impl AppSettings {
             ("PHP-FPM", self.php_port),
             ("MySQL", self.mysql_port),
             ("PostgreSQL", self.postgresql_port),
-            ("HTTPS", self.https_port),
         ]
         .into_iter()
         .map(|(label, port)| (label.to_string(), port))
@@ -507,10 +501,6 @@ impl AppSettings {
 
 fn default_postgresql_port() -> u16 {
     DEFAULT_PORTS.postgresql
-}
-
-fn default_https_port() -> u16 {
-    8443
 }
 
 fn default_language() -> String {

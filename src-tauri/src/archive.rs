@@ -18,7 +18,8 @@ fn open(archive_path: &Path) -> Result<BufReader<File>, String> {
 /// the extraction instead of writing outside `dest`. On Unix a file becomes
 /// executable when the archive says so or when `force_executable` (given the
 /// entry's path inside the archive) does, since ZIPs made on Windows carry no
-/// execute bits.
+/// execute bits. Symlinks (PostgreSQL for macOS has many) follow the same rules
+/// as in a tar: inside `dest` only, and nothing is placed through one.
 pub(crate) fn extract_zip(
     archive_path: &Path,
     dest: &Path,
@@ -38,11 +39,42 @@ pub(crate) fn extract_zip(
         };
         let out = dest.join(&relative);
         if entry.is_dir() {
+            if passes_through_symlink(dest, &relative.join("_")) {
+                return Err(format!(
+                    "Unsafe path in archive: {} goes through a link",
+                    relative.display()
+                ));
+            }
             fs::create_dir_all(&out).map_err(|e| format!("Failed to create folder: {}", e))?;
             continue;
         }
+        if passes_through_symlink(dest, &relative) {
+            return Err(format!(
+                "Unsafe path in archive: {} goes through a link",
+                relative.display()
+            ));
+        }
         if let Some(parent) = out.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("Failed to create folder: {}", e))?;
+        }
+        // Replaced, not written through, when an earlier install left a link.
+        if fs::symlink_metadata(&out).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            fs::remove_file(&out).map_err(|e| format!("Failed to replace link: {}", e))?;
+        }
+        if entry.unix_mode().is_some_and(is_symlink_mode) {
+            let mut target = String::new();
+            entry
+                .read_to_string(&mut target)
+                .map_err(|e| format!("Failed to read ZIP link: {}", e))?;
+            if !link_stays_inside(&relative, Path::new(&target), tar::EntryType::Symlink) {
+                return Err(format!(
+                    "Unsafe link in archive: {} -> {}",
+                    relative.display(),
+                    target
+                ));
+            }
+            create_symlink(&target, &out)?;
+            continue;
         }
         let file = File::create(&out).map_err(|e| format!("Failed to create file: {}", e))?;
         let mut target = BufWriter::with_capacity(BUFFER_BYTES, file);
@@ -58,6 +90,25 @@ pub(crate) fn extract_zip(
         }
     }
     Ok(())
+}
+
+/// Whether a Unix mode (`st_mode`) describes a symlink.
+fn is_symlink_mode(mode: u32) -> bool {
+    const FILE_TYPE: u32 = 0o170_000;
+    const SYMLINK: u32 = 0o120_000;
+    mode & FILE_TYPE == SYMLINK
+}
+
+#[cfg(unix)]
+fn create_symlink(target: &str, link: &Path) -> Result<(), String> {
+    std::os::unix::fs::symlink(target, link).map_err(|e| format!("Failed to create link: {}", e))
+}
+
+/// Creating a symlink needs a privilege on Windows, and no archive CHAMP
+/// installs there has one, so the target path is kept as a text file.
+#[cfg(not(unix))]
+fn create_symlink(target: &str, link: &Path) -> Result<(), String> {
+    fs::write(link, target).map_err(|e| format!("Failed to unpack file: {}", e))
 }
 
 /// Extract a `.tar.gz` archive into `dest`.
@@ -209,6 +260,39 @@ mod tests {
         assert!(!ok("bin/x", "../../etc/passwd", Symlink));
         assert!(!ok("x", "../outside", Link));
         assert!(!ok("x", "", Symlink));
+    }
+
+    fn write_zip_with_link(path: &Path, link: &str, target: &str) {
+        let mut writer = zip::ZipWriter::new(File::create(path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("lib/libpq.5.dylib", options).unwrap();
+        writer.write_all(b"library").unwrap();
+        writer.add_symlink(link, target, options).unwrap();
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn a_zip_symlink_must_stay_inside_and_becomes_a_link() {
+        let temp = tempfile::tempdir().unwrap();
+        let zip = temp.path().join("pg.zip");
+        write_zip_with_link(&zip, "lib/libpq.dylib", "../../outside");
+        let error = extract_zip(&zip, &temp.path().join("bad"), |_| false).unwrap_err();
+        assert!(error.contains("Unsafe link"), "{error}");
+
+        write_zip_with_link(&zip, "lib/libpq.dylib", "libpq.5.dylib");
+        let dest = temp.path().join("good");
+        extract_zip(&zip, &dest, |_| false).unwrap();
+        // Again over the first install, as an update does.
+        extract_zip(&zip, &dest, |_| false).unwrap();
+        let link = dest.join("lib/libpq.dylib");
+        assert_eq!(
+            fs::read_to_string(dest.join("lib/libpq.5.dylib")).unwrap(),
+            "library"
+        );
+        #[cfg(unix)]
+        assert_eq!(fs::read_link(&link).unwrap(), Path::new("libpq.5.dylib"));
+        #[cfg(not(unix))]
+        assert_eq!(fs::read_to_string(&link).unwrap(), "libpq.5.dylib");
     }
 
     #[test]

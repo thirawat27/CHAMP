@@ -11,16 +11,16 @@ use mysql::{mysql_port_held_by_champ, start_mysql};
 use php::start_php_fpm;
 pub(crate) use php_config::generate_php_ini;
 use platform::{
-    force_stop_all_caddy_processes, force_stop_all_mysql_processes, graceful_stop_timeout_for,
-    process_exists, request_graceful_stop, stop_adopted_process, wait_child_with_timeout,
+    graceful_stop_timeout_for, process_exists, request_graceful_stop, stop_adopted_process,
+    stop_processes_and_settle, wait_child_with_timeout, CADDY_STOP_SETTLE, MYSQL_STOP_SETTLE,
 };
 use ports::{select_available_port, select_caddy_port, tcp_port_accepts, wait_for_port_release};
-use postgresql::{postgresql_port_held_by_champ, start_postgresql};
+use postgresql::{postgresql_accepts_queries, postgresql_port_held_by_champ, start_postgresql};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -38,6 +38,7 @@ mod ports;
 mod postgresql;
 mod welcome;
 
+pub(crate) use caddyfile::serves_public;
 pub(crate) use platform::stop_runtime_processes_by_executable;
 
 const ALL_SERVICES: [ServiceType; 4] = [
@@ -62,8 +63,29 @@ pub fn domain_web_port(web_port: u16) -> u16 {
     }
 }
 
-pub(super) fn set_domain_port80(on: bool) {
-    DOMAIN_PORT80.store(on, Ordering::Relaxed);
+/// The web port of the running Caddy, 0 while it is stopped. It differs from
+/// the configured one after a fallback, and links must open the real one.
+static RUNNING_WEB_PORT: AtomicU16 = AtomicU16::new(0);
+
+/// Where the website answers now, for links CHAMP opens or reports.
+pub fn web_ports(configured: u16) -> crate::projects::WebPorts {
+    let path = match RUNNING_WEB_PORT.load(Ordering::Relaxed) {
+        0 => configured,
+        running => running,
+    };
+    crate::projects::WebPorts {
+        path,
+        domain: domain_web_port(path),
+    }
+}
+
+fn set_running_web(web_port: u16, domain_port80: bool) {
+    RUNNING_WEB_PORT.store(web_port, Ordering::Relaxed);
+    DOMAIN_PORT80.store(domain_port80, Ordering::Relaxed);
+}
+
+fn clear_running_web() {
+    set_running_web(0, false);
 }
 
 /// PHP is not running as far as this manager knows, so a copy of CHAMP's own
@@ -265,31 +287,42 @@ impl ProcessManager {
     /// Start a service, restarting whatever depends on its port if the port moved.
     pub fn start(&mut self, service: ServiceType) -> Result<(), String> {
         if self.start_service(service)? {
-            for dependent in port_dependents(service) {
-                self.restart_after_port_change(*dependent);
-            }
+            self.restart_dependents(port_dependents(service));
         }
         Ok(())
     }
 
+    fn restart_dependents(&mut self, dependents: &[ServiceType]) {
+        for_each_dependent(dependents, |service| {
+            self.restart_after_port_change(service)
+        });
+    }
+
     /// A running dependent keeps talking to the old port until it restarts.
-    fn restart_after_port_change(&mut self, service: ServiceType) {
+    /// Returns whether the restart moved it to another port itself.
+    fn restart_after_port_change(&mut self, service: ServiceType) -> bool {
         if !self.status(service).is_running() {
-            return;
+            return false;
         }
         // Not `restart`: a dependent must not start another round of restarts.
         let result = self
             .stop(service)
-            .and_then(|()| self.start_service(service).map(|_| ()));
-        if let (Err(error), Some(paths)) = (result, self.runtime_paths.as_ref()) {
-            append_log_line(
-                &paths.logs_dir.join("port-fallback.log"),
-                &format!(
-                    "Could not restart {} after a port change: {}",
-                    service.display_name(),
-                    error
-                ),
-            );
+            .and_then(|()| self.start_service(service));
+        match result {
+            Ok(moved) => moved,
+            Err(error) => {
+                if let Some(paths) = self.runtime_paths.as_ref() {
+                    append_log_line(
+                        &paths.logs_dir.join("port-fallback.log"),
+                        &format!(
+                            "Could not restart {} after a port change: {}",
+                            service.display_name(),
+                            error
+                        ),
+                    );
+                }
+                false
+            }
         }
     }
 
@@ -409,11 +442,22 @@ impl ProcessManager {
 
     /// Wait for a service `launch_service` spawned to accept connections.
     fn await_service_ready(&mut self, service: ServiceType) -> Result<(), String> {
+        let postgresql_data_dir = self
+            .runtime_paths
+            .as_ref()
+            .filter(|_| service == ServiceType::PostgreSQL)
+            .map(|paths| paths.postgresql_data_dir.clone());
         let service_process = self
             .services
             .get_mut(&service)
             .ok_or_else(|| format!("Service {:?} not found", service))?;
-        match wait_until_ready(service_process, ready_timeout_for(service)) {
+        let answers = |port: u16| {
+            tcp_port_accepts(port)
+                && postgresql_data_dir
+                    .as_deref()
+                    .is_none_or(postgresql_accepts_queries)
+        };
+        match wait_until_ready(service_process, ready_timeout_for(service), answers) {
             Ok(()) => {
                 service_process.state = ServiceState::Running;
                 service_process.error_message = None;
@@ -485,14 +529,14 @@ impl ProcessManager {
         if let Some(paths) = paths.as_ref() {
             match service {
                 ServiceType::MySQL => {
-                    let _ = force_stop_all_mysql_processes(&paths.mysql);
+                    stop_processes_and_settle(&paths.mysql, "MySQL", MYSQL_STOP_SETTLE);
                 }
                 ServiceType::PostgreSQL => {
                     stop_runtime_processes_by_executable(&paths.postgresql, "PostgreSQL");
                 }
                 ServiceType::Caddy => {
-                    set_domain_port80(false);
-                    let _ = force_stop_all_caddy_processes(&paths.caddy);
+                    clear_running_web();
+                    stop_processes_and_settle(&paths.caddy, "Caddy", CADDY_STOP_SETTLE);
                 }
                 ServiceType::PhpFpm => {
                     stop_runtime_processes_by_executable(&paths.php_cgi, "PHP");
@@ -574,9 +618,7 @@ impl ProcessManager {
         if let Some((ready, moved)) = database_ready {
             ready?;
             if moved {
-                for dependent in port_dependents(database) {
-                    self.restart_after_port_change(*dependent);
-                }
+                self.restart_dependents(port_dependents(database));
             }
         }
 
@@ -590,9 +632,7 @@ impl ProcessManager {
                 }
             }
         }
-        for service in stale {
-            self.restart_after_port_change(service);
-        }
+        self.restart_dependents(&stale);
         Ok(())
     }
 
@@ -744,7 +784,7 @@ impl ProcessManager {
                     Ok(Some(status)) => {
                         // Process has exited
                         if service_process.name == ServiceType::Caddy {
-                            set_domain_port80(false);
+                            clear_running_web();
                         }
                         service_process.state = ServiceState::Error;
                         service_process.error_message = Some(format_process_exit_error(
@@ -786,23 +826,22 @@ impl ProcessManager {
         }
     }
 
-    /// Stop the web stack and any database service that may have been active before a tool switch.
+    /// Stop every service that is not stopped, including a database that was
+    /// active before an engine switch. Every one is tried, even after a
+    /// failure; the error names each service that did not stop.
     pub fn stop_stack(&mut self) -> Result<(), String> {
-        for service in ALL_SERVICES {
-            let Some(service_process) = self.services.get(&service) else {
-                continue;
-            };
-            if service_process.state != ServiceState::Stopped {
-                let _ = self.stop(service);
-            }
+        let errors: Vec<String> = ALL_SERVICES
+            .into_iter()
+            .filter(|service| self.status(*service) != ServiceState::Stopped)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .filter_map(|service| self.stop(service).err())
+            .collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("\n"))
         }
-
-        Ok(())
-    }
-
-    /// Stop all running services (called on app shutdown)
-    pub fn stop_all(&mut self) -> Result<(), String> {
-        self.stop_stack()
     }
 }
 
@@ -814,6 +853,23 @@ fn port_dependents(service: ServiceType) -> &'static [ServiceType] {
         ServiceType::MySQL | ServiceType::PostgreSQL => &[ServiceType::PhpFpm, ServiceType::Caddy],
         ServiceType::PhpFpm => &[ServiceType::Caddy],
         ServiceType::Caddy => &[ServiceType::PhpFpm],
+    }
+}
+
+/// Restart each dependent once, through `restart` (which returns whether that
+/// moved the service to another port). When one moved, whatever depends on it
+/// is restarted too, unless its own turn is still to come. One level only: two
+/// services that depend on each other cannot restart each other forever.
+fn for_each_dependent(dependents: &[ServiceType], mut restart: impl FnMut(ServiceType) -> bool) {
+    for (index, service) in dependents.iter().enumerate() {
+        if !restart(*service) {
+            continue;
+        }
+        for next in port_dependents(*service) {
+            if !dependents[index + 1..].contains(next) {
+                restart(*next);
+            }
+        }
     }
 }
 
@@ -829,7 +885,11 @@ fn ready_timeout_for(service: ServiceType) -> Duration {
 /// `create_database` right after `start_stack`) finds the service usable.
 ///
 /// A service still loading at the timeout is left running: slow is not failed.
-fn wait_until_ready(service_process: &mut ServiceProcess, timeout: Duration) -> Result<(), String> {
+fn wait_until_ready(
+    service_process: &mut ServiceProcess,
+    timeout: Duration,
+    answers: impl Fn(u16) -> bool,
+) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     loop {
         let Some(child) = service_process.child.as_mut() else {
@@ -858,7 +918,7 @@ fn wait_until_ready(service_process: &mut ServiceProcess, timeout: Duration) -> 
             }
         }
 
-        if tcp_port_accepts(service_process.port) {
+        if answers(service_process.port) {
             return Ok(());
         }
         if Instant::now() >= deadline {
