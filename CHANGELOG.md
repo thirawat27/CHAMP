@@ -5,6 +5,8 @@ the format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-22
+
 ### Added
 
 - **One-click setup.** The first-run wizard installs the recommended web server,
@@ -619,7 +621,8 @@ self-updates.
 
 - 2.0.0 has no macOS installers (the macOS build failed). Fixed in 2.1.0.
 
-[Unreleased]: https://github.com/thirawat27/CHAMP/compare/v2.4.2...HEAD
+[Unreleased]: https://github.com/thirawat27/CHAMP/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/thirawat27/CHAMP/compare/v2.4.2...v2.5.0
 [2.4.2]: https://github.com/thirawat27/CHAMP/compare/v2.4.1...v2.4.2
 [2.4.1]: https://github.com/thirawat27/CHAMP/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/thirawat27/CHAMP/compare/v2.3.0...v2.4.0
